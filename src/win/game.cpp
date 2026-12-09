@@ -104,16 +104,16 @@ Observation Game::observe() {
 
     if (event_) {
         actors_.update(event_actors(owner), obs);
-        // An action the script is loading holds the gate until it starts.
+        // A routine the script is loading holds the gate until it starts.
         for (const auto& op : ops) {
             if (!op.action) continue;
             char name[5] = {};
             std::memcpy(name, &op.action, 4);
             bool started = false;
-            for (const Start& s : obs.starts) started = started || (s.kind == Kind::Scheduler && s.routine == name);
+            for (const Start& s : obs.starts) started = started || (s.kind == Kind::Routine && s.name == name);
             bool listed = false;
-            for (const Pending& p : obs.pending) listed = listed || p.routine == name;
-            if (!started && !listed) obs.pending.push_back({op.owner, Kind::Scheduler, name});
+            for (const Pending& p : obs.pending) listed = listed || p.name == name;
+            if (!started && !listed) obs.pending.push_back({op.owner, Kind::Routine, name});
         }
     } else {
         actors_.clear();
@@ -121,10 +121,11 @@ Observation Game::observe() {
 
     if (event_) {
         obs.event = event_;
+        // The message state is 1 while a printed message waits for the player; it reads 2 around a choice and
+        // after it, when no message is shown.
         const uint8_t mess = read<uint8_t>(a_.mess_open);
         if (read<uint8_t>(a_.query_open)) obs.dialog.state = DialogState::Choice;
         else if (mess == 1) obs.dialog.state = DialogState::Prompt;
-        else if (mess == 2) obs.dialog.state = DialogState::Showing;
         obs.dialog.message = message_;
     }
 

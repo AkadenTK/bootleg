@@ -19,11 +19,11 @@ GateResult Gate::update(const Observation& obs) {
     // after the start; every other end applies first, so a routine replaced by another is gone before it starts.
     auto started_now = [&](const End& e) {
         for (const Start& s : obs.starts)
-            if (s.entity == e.entity && s.kind == e.kind && s.routine == e.routine) return true;
+            if (s.entity == e.entity && s.kind == e.kind && s.name == e.name) return true;
         return false;
     };
     for (const End& e : obs.ends)
-        if (!started_now(e)) items_.erase(Key{e.entity, int(e.kind), e.routine});
+        if (!started_now(e)) items_.erase(Key{e.entity, int(e.kind), e.name});
     for (const Start& s : obs.starts) {
         Item item;
         item.kind = s.kind;
@@ -31,12 +31,12 @@ GateResult Gate::update(const Observation& obs) {
         item.length = s.length;
         item.start_tick = tick_;
         item.in_event = in_event;
-        items_[Key{s.entity, int(s.kind), s.routine}] = item;
+        items_[Key{s.entity, int(s.kind), s.name}] = item;
     }
     for (const End& e : obs.ends)
-        if (started_now(e)) items_.erase(Key{e.entity, int(e.kind), e.routine});
+        if (started_now(e)) items_.erase(Key{e.entity, int(e.kind), e.name});
     for (const Loop& l : obs.loops) {
-        auto it = items_.find(Key{l.entity, int(Kind::Motion), l.routine});
+        auto it = items_.find(Key{l.entity, int(Kind::Clip), l.name});
         if (it == items_.end()) continue;
         Item& item = it->second;
         // Settled at the first loop end at or after max(one cycle, 2 s) from the start. With the DAT's
@@ -48,14 +48,17 @@ GateResult Gate::update(const Observation& obs) {
 
     GateResult r;
     for (const auto& [key, item] : items_) {
-        const auto& [entity, kind, routine] = key;
+        const auto& [entity, kind, name] = key;
         bool settled;
-        if (item.kind == Kind::Motion) settled = item.settled; // non-looping motions settle when they end
-        else settled = !item.in_event || tick_ - item.start_tick >= kSettleTicks;
-        if (!settled) r.held_by.push_back(std::string(to_string(item.kind)) + " " + hex_id(entity) + " " + routine);
+        switch (item.kind) {
+        case Kind::Routine: settled = false; break;      // settled when it ends
+        case Kind::Clip: settled = item.settled; break;  // a clip that doesn't loop settles when it ends
+        case Kind::Effect: settled = !item.in_event || tick_ - item.start_tick >= kSettleTicks; break;
+        }
+        if (!settled) r.held_by.push_back(std::string(to_string(item.kind)) + " " + hex_id(entity) + " " + name);
     }
     for (const Pending& p : obs.pending)
-        r.held_by.push_back(std::string("pending ") + to_string(p.kind) + " " + hex_id(p.entity) + " " + p.routine);
+        r.held_by.push_back(std::string("pending ") + to_string(p.kind) + " " + hex_id(p.entity) + " " + p.name);
     if (obs.camera_moving) r.held_by.push_back("camera");
     for (uint32_t id : obs.moving) r.held_by.push_back("moving " + hex_id(id));
     if (obs.fade != Fade::None) r.held_by.push_back("fade");

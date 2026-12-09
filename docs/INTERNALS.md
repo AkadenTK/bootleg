@@ -1,0 +1,164 @@
+# Internals
+
+How bootleg reads the retail client and drives its capture. This file holds everything about the game's internals;
+`README.md` and `docs/verification.md` deliberately don't.
+
+All addresses below are found at load time by byte signatures in `FFXiMain.dll`'s code section
+(`src/win/client.cpp`), written for bootleg from the client's own code. Offsets were measured on the client current
+in December 2026. When a signature isn't found, `/bootleg debug` and the load message name it and bootleg refuses to
+follow events instead of reading the wrong memory.
+
+## Layout of the code
+
+- `src/core/`: plain C++, no Windows. Settings and commands, the gate and the press logic (`gate.cpp`), the stamp,
+  timeline rows, runs (`recorder.cpp`), the per-frame glue (`session.cpp`), and Matroska writing, indexing and remuxing
+  (`mkv.cpp`). Unit-tested on the build host (`tools/build.sh test`).
+- `src/win/`: Windows and client code shared by both hosts. `host.cpp` is the per-frame pipeline and commands;
+  `game.cpp` builds each frame's observation; `actors.cpp` follows event actors; `client.cpp` finds addresses and
+  hooks the event VM; `capture.cpp` reads frames back; `stamp_draw.cpp` draws the stamp; `encoder.cpp` runs ffmpeg.
+- `src/ashita/plugin.cpp`: the Ashita v4 adapter. It forwards Present, BeginScene, packets, commands and the keyboard
+  state callback.
+
+## Reading memory safely
+
+Ashita installs a vectored exception handler, which sees an access violation before any `__try` in a plugin and
+unloads the plugin. Reads of memory that can be freed under bootleg (entities, motion queues, tasks) therefore go
+through `ReadProcessMemory` on the current process, which returns failure instead of faulting (`client::read_bytes`).
+
+## Timing object
+
+Signature `8B 44 24 04 8B 0D ?? ?? ?? ?? 81 EC 00 01 00 00 3B C1 74 21 8B 0D` is the function that sets the frame
+rate divisor; the second `mov ecx, [imm32]` (+0x16) loads the address of a pointer to the timing object.
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0x28 | float | 60 Hz frames this update advanced the game by (a whole number: 2.0 at 30 fps). Script waits subtract this. |
+| +0x2C | float | The unrounded measure of the last frame in 60 Hz frames (2.04-2.16 at 30 fps here). |
+| +0x30 | u32 | Frame rate divisor: 1 = 60 fps, 2 = 30 fps. bootleg writes 2 while armed and restores the old value. |
+| +0x34 | u32 | Updates since start: advances by exactly 1 per presented frame (checked over thousands of frames). |
+
+The client's "frame delay" function (used by the wait opcodes) returns +0x28, clamped to at least 1.0. The event
+clock is the sum of +0x28 over the updates since tick 0.
+
+## Events
+
+The event-start packet handlers (0x032, 0x033, 0x034) store the event's zone, id and owner in globals and set an
+"event active" byte. Signatures:
+
+- `66 8B 46 0A 83 C4 14 66 A3 [zone] 66 8B 4E 0C 66 89 0D [id] 8B 56 04 89 15 [owner] 66 8B 46 08 66 A3` (0x032
+  handler): event zone (u16), event id (u16), owner server id (u32).
+- `8B 74 24 14 C6 05 [active] 01 83 C4 04` (0x034 handler): the active byte. It returns to 0 in the event teardown.
+- The current zone: signature `8B 0D [zone object] 85 C9 75 03 32 C0 C3 33 C0 66 8B 81 [offset]`, a u16 inside the
+  zone object.
+
+Each entity running event script owns an event VM block (entity +0xD4). Its layout is documented by atom0s's XiEvents
+(see Sources): +0x04 server id, +0x256 execution pointer, +0x258 current request stack, +0x25A yield flag.
+
+**Opcode hook.** The VM executes every opcode through one dispatcher, `ExecOpcode(this = VM block, short opcode)`,
+found by `0F BF 44 24 04 3D DA 00 00 00 0F 87` (0xDB opcodes). bootleg replaces its first instruction
+(`movsx eax, word ptr [esp+4]`, 5 bytes) with a jump to a stub that saves registers, calls `on_opcode(vm, opcode)`,
+restores them, runs the replaced instruction and jumps back. The hook is removed on unload (from the game thread, so
+nothing is inside the stub). `on_opcode` records the VM, its owner, the opcode and the execution pointer, and:
+
+- for message opcodes 0x1D and 0x48 (operand 1), 0x2B and 0x49 (operand 5), 0xB0 (operand 10): the message number,
+  read through the client's operand reader (found by following the call in the 0x1D handler,
+  `6A 00 50 6A 00 6A 01 8B CE E8 [rel32] 50 6A 01 E8`), which resolves script variables;
+- for 0x5B and 0x66 (load a routine's motions, then start it): the routine's 4cc at operand 11, read through the
+  4-byte operand reader (found by following the call in the 0x53 handler,
+  `8D 4C 24 10 50 51 6A 01 8B CE E8 [rel32] 50 8B CE E8`).
+
+**Tick 0** is the first update in which the owner's VM executes an opcode after the active byte is set (the client
+first loads the event's DAT files, which can take frames). **Event end** is the active byte returning to 0. `why` is
+`player` when the cancel byte (below) is set, otherwise `finished`; a server cancel is not told apart yet.
+
+## Dialog
+
+From the wait-for-message opcode 0x23 (signature `0F BE 05 [message state] 56 83 E8 00 8B F1 74 ?? 48 74 ?? 48 0F 85
+?? ?? ?? ?? B0 01 A2 [x] A2 [y] A2 [cancel]`):
+
+- the message state byte: 1 while a printed message waits for the player (the print opcodes set it, Enter clears it);
+  2 around and after a choice when no message is shown; 0 otherwise. `prompt` = 1.
+- the cancel byte (third store): set when the player cancels the event.
+
+From the wait-for-choice opcode 0x25 (`A0 [open] 53 56 57 84 C0 8B F1 0F 84 ?? ?? ?? ?? 8B 0D [window]`): the
+choice-open byte and the pointer to the choice window. In the window: +0x24 the number of rows shown, +0x30 the cursor
+row (from 0, counting shown rows only). The rows' text (row nodes from +0x14, text at node +0x10) is stored in the
+UI's glyph encoding and isn't decoded yet.
+
+## Entities and actors
+
+The entity table (`25 FF FF 00 00 8B 04 85 [table] 85 C0 74`, several sites, same table) holds 0x900 entity
+pointers by target index. Entity offsets (also in Ashita's SDK `ffxi/entity.h`): +0x04 position (x, z, y, w, roll,
+yaw, pitch), +0x78 server id, +0x7C name, +0xA0 actor object, +0xD4 event VM block, +0x1D0 spawn flags (0x0D for the
+local player), +0x1EC the 4cc of the routine last started on it.
+
+**Event actors** are, while an event runs, the entities with an event VM block, the event's owner and the local
+player.
+
+**Classes.** Client objects carry their own class information: an object's first virtual function is
+`mov eax, imm32; ret`, returning a class descriptor whose +0 points to the class name and +8 to the parent class's
+descriptor. `client::is_kind_of` walks that chain.
+
+**Clips.** The actor (a `CXiSkeletonActor`) points to its model at +0x6B8. The model holds one motion slot per
+skeleton part from +0x20, 0x14 apart; each slot's +0x08 is the motion queue entry playing on that part (a
+`CYyMotionQue`; further layers such as blinks chain from the entry's +0x08). Entry fields: +0x24 frame position (float),
++0x28 speed (float, 0 once a played-once motion has ended), +0x2C mode (0 looping, 1 playing once, 0xFFFFFFFF ended),
++0x30 the DAT name (4 characters), +0x34 the motion resource. A clip is the set of entries on all parts; bootleg
+follows part 0 and reports its name: a new name is a start (and the old one, unless it had ended, ends `replaced`),
+mode 0xFFFFFFFF is an end `finished`, and a looping entry whose frame position goes backwards completed a cycle. A
+clip that starts while a routine runs on the actor names that routine. The motion's frame count isn't read yet, so
+`length` is left out.
+
+**Routines.** An actor's tasks are a list at actor +0x68, linked through +0x2C; each list node sits at +0x34 inside
+its task object. Tasks of class `CMoSchedularTask` are the running routines (the client calls them actions; a gesture's
+task lasts until the idle restarts). A task holds no name, so bootleg names it from entity +0x1EC when it first
+appears, and ends it when it leaves the list. A load-routine opcode (0x5B, 0x66) that is still loading is reported as
+pending, with the routine's 4cc. Effects are also scheduler tasks and are not told apart from routines yet.
+
+**Movement.** An event actor whose position or heading changes between frames is `moving`.
+
+**Camera.** The camera is read from Direct3D rather than client memory: the view transform the game last set
+(`GetTransform(D3DTS_VIEW)` at Present) changes between frames while the camera moves.
+
+**Screen fades** are not found yet.
+
+## Input
+
+Ashita's keyboard `GetDeviceState` callback lets bootleg set a key down in the state the game is about to read. The
+only keys it ever sets are Enter (DIK 0x1C), Up (0xC8) and Down (0xD0), only while an event runs, one key per update,
+and never on two updates in a row (the game reacts to a key going down). The press that the next update takes is
+decided at Present of the frame before.
+
+## Capture
+
+At Present (Ashita's `Direct3DPresent`, before the real Present): the stamp is drawn (GDI renders the line into a
+bitmap, which is copied into a texture and drawn as a screen-space quad with every render state saved and restored by
+a state block), then the back buffer is copied on the GPU (`CopyRects`) into a ring of three render targets. At the
+next frame's first back-buffer `BeginScene`, the copies are downloaded (`CopyRects` into a system-memory surface,
+`LockRect`) and handed to the encoder. Under Wine's wined3d the lock waits for its command thread; doing it at the next
+frame's start rather than at Present keeps that wait off the frame being presented.
+
+## Encoder and pre-roll
+
+While armed, `ffmpeg.exe` runs with its stdin a pipe. bootleg writes a live Matroska stream: one track of
+uncompressed BGRX frames (`V_UNCOMPRESSED`, colour space `BGR\0`), timestamps in microseconds (TimestampScale 1000),
+one cluster per frame. A writer thread with four frame buffers feeds the pipe; it never drops a frame (the render thread
+waits for a free buffer, which is counted). ffmpeg encodes every frame as a keyframe (x264 `-qp 6 -g 1 -bf 0`
+yuv444p, or FFV1) into one-second Matroska segments listed in `segments.csv` in a buffer directory under the output
+directory. Those segments are the pre-roll buffer: segments older than the oldest frame a run may still need are
+deleted. When a run ends, an export thread waits for the segments holding its last frame, indexes them (EBML walk to
+each SimpleBlock), and writes `video.mkv` frame by frame with the exact present times, opening one segment at a time.
+ffmpeg's own timestamps are rounded to milliseconds, so they are not used.
+
+## Sources
+
+- atom0s, [XiEvents](https://github.com/atom0s/XiEvents) (AGPL-3.0): documentation of the event VM's structures,
+  functions and opcodes (`Event VM Structures.md`, `Event VM Functions.md`, `OpCodes/`). Used to understand the VM
+  block layout, the meaning of the wait, message, choice and action opcodes, and the flags they use. No code copied.
+- Ashita v4 plugin SDK (LGPL-3.0, included unmodified at build time, not shipped): the plugin interface, and
+  `ffxi/entity.h` for entity field offsets.
+- Ashita's `fps` addon (GPL-3.0, read only): pointed at the frame rate divisor. bootleg's signature for it is its own.
+- Ashita's `stepdialog` addon (GPL-3.0, read only): showed that the event message window is a UI class with a key
+  handler. Not used further.
+- Microsoft Direct3D 8 and DirectInput 8 documentation.
+- The Matroska and EBML specifications (matroska.org).

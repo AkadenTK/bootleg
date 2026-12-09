@@ -12,7 +12,8 @@
 
 namespace bootleg {
 
-// Tracks what is running on event actors and says, each frame, whether all of it has settled.
+// Tracks the routines, clips and effects running on event actors and says, each frame, whether all of it has
+// settled.
 // Time is counted in 60 Hz game ticks (the sum of each update's step), so a late frame counts as the
 // game time it covered.
 class Gate {
@@ -26,7 +27,7 @@ public:
 
 private:
     struct Item {
-        Kind kind = Kind::Motion;
+        Kind kind = Kind::Clip;
         bool loops = false;
         int length = -1;
         int64_t start_tick = 0;

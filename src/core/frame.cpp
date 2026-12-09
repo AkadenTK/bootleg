@@ -4,11 +4,11 @@ namespace bootleg {
 
 const char* to_string(Kind k) {
     switch (k) {
-    case Kind::Motion: return "motion";
-    case Kind::Scheduler: return "scheduler";
+    case Kind::Routine: return "routine";
+    case Kind::Clip: return "clip";
     case Kind::Effect: return "effect";
     }
-    return "motion";
+    return "clip";
 }
 
 const char* to_string(EndWhy w) {

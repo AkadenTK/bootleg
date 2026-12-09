@@ -7,7 +7,7 @@
 
 namespace bootleg {
 
-enum class Kind { Motion, Scheduler, Effect };
+enum class Kind { Routine, Clip, Effect };
 enum class EndWhy { Finished, Replaced, Stopped };
 enum class EventEndWhy { Finished, Server, Player };
 enum class DialogState { None, Showing, Prompt, Choice };
@@ -18,33 +18,35 @@ const char* to_string(EndWhy w);
 const char* to_string(EventEndWhy w);
 const char* to_string(DialogState s);
 
+// A routine, clip or effect that started on an event actor (spec, "Terms").
 struct Start {
     uint32_t entity = 0;
-    std::string name; // the entity's name, as the stamp shows it
-    Kind kind = Kind::Motion;
-    std::string routine; // four characters, exactly as the DAT spells them
-    bool loops = false;
-    int length = -1; // 60 Hz frames, -1 when the DAT gives none
+    std::string entity_name; // as the stamp shows it
+    Kind kind = Kind::Clip;
+    std::string name;    // four characters, exactly as spelled
+    std::string routine; // for a clip: the routine that played it, empty when none did
+    bool loops = false;  // clips only
+    int length = -1;     // 60 Hz frames, -1 when the DAT gives none
 };
 
 struct End {
     uint32_t entity = 0;
-    Kind kind = Kind::Motion;
-    std::string routine;
+    Kind kind = Kind::Clip;
+    std::string name;
     EndWhy why = EndWhy::Finished;
 };
 
 struct Loop {
     uint32_t entity = 0;
-    std::string routine;
-    int count = 0; // cycles completed since the motion started
+    std::string name;
+    int count = 0; // cycles completed since the clip started
 };
 
-// Something the event asked for that hasn't started yet. Holds the gate.
+// A routine or effect the event asked for that hasn't started yet. Holds the gate.
 struct Pending {
     uint32_t entity = 0;
-    Kind kind = Kind::Motion;
-    std::string routine;
+    Kind kind = Kind::Routine;
+    std::string name;
 };
 
 struct Packet {

@@ -33,8 +33,8 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
             client::read_bytes(e + client::entity::kName, name, 28);
             a.name = name;
         }
-        update_motion(id, a, e, inserted, obs);
-        update_actions(id, a, e, inserted, obs);
+        update_routines(id, a, e, inserted, obs);
+        update_clip(id, a, e, inserted, obs);
 
         float pos[7] = {};
         client::read_bytes(e + client::entity::kPosition, pos, sizeof pos);
@@ -55,55 +55,56 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
     }
 }
 
-void ActorTracker::update_motion(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
-    // The motion playing on the first skeleton part (client.h, `model`).
+void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
+    // The clip: the motion playing on the first skeleton part (client.h, `model`).
     const uintptr_t actor = read<uintptr_t>(entity + client::entity::kActor);
     const uintptr_t model = actor ? read<uintptr_t>(actor + client::actor::kModel) : 0;
     const uintptr_t queue = model ? read<uintptr_t>(model + client::model::kMainSlots + client::model::kSlotQueue) : 0;
     uint8_t raw[0x40] = {};
     if (!queue || !client::read_bytes(queue, raw, sizeof raw)) return;
 
-    Motion now;
-    now.routine = fourcc(raw + client::motion::kName);
+    Clip now;
+    now.name = fourcc(raw + client::motion::kName);
     std::memcpy(&now.time, raw + client::motion::kTime, 4);
     uint32_t mode;
     std::memcpy(&mode, raw + client::motion::kMode, 4);
     now.loops = mode == client::motion::kLooping;
     now.finished = mode == client::motion::kFinished;
 
-    Motion& was = a.motion;
+    Clip& was = a.clip;
     if (first) {
         was = now; // already playing when it became an event actor: its start is unknown
         return;
     }
-    if (now.routine != was.routine) {
-        if (!was.finished) obs.ends.push_back({id, Kind::Motion, was.routine, EndWhy::Replaced});
+    if (now.name != was.name) {
+        if (!was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Replaced});
         Start s;
         s.entity = id;
-        s.name = a.name;
-        s.kind = Kind::Motion;
-        s.routine = now.routine;
+        s.entity_name = a.name;
+        s.kind = Kind::Clip;
+        s.name = now.name;
+        s.routine = a.latest_routine; // the routine running on the actor, if any, played it
         s.loops = now.loops;
         obs.starts.push_back(s);
         was = now;
-        if (now.finished) obs.ends.push_back({id, Kind::Motion, now.routine, EndWhy::Finished});
+        if (now.finished) obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished});
         return;
     }
     if (now.finished && !was.finished) {
-        obs.ends.push_back({id, Kind::Motion, now.routine, EndWhy::Finished});
+        obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished});
     } else if (now.loops && !now.finished && now.time + 1e-4f < was.time) {
         // The frame position wrapped: a cycle completed.
         ++was.cycles;
-        obs.loops.push_back({id, now.routine, was.cycles});
+        obs.loops.push_back({id, now.name, was.cycles});
     }
     was.time = now.time;
     was.finished = now.finished;
     was.loops = now.loops;
 }
 
-void ActorTracker::update_actions(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
-    // Schedulers running on the actor: the scheduler tasks in its task list (client.h, `actor`). A task carries
-    // no name of its own; it takes the action name the entity holds when the task appears.
+void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
+    // Routines running on the actor: the scheduler tasks in its task list (client.h, `actor`). A task carries no
+    // name of its own; it takes the routine name the entity holds when the task appears.
     std::map<uintptr_t, std::string> now;
     const uintptr_t actor = read<uintptr_t>(entity + client::entity::kActor);
     uintptr_t node = actor ? read<uintptr_t>(actor + client::actor::kTasks) : 0;
@@ -124,17 +125,19 @@ void ActorTracker::update_actions(uint32_t id, Actor& a, uintptr_t entity, bool 
     }
     if (!first) {
         for (const auto& [task, r] : a.actions)
-            if (!now.count(task)) obs.ends.push_back({id, Kind::Scheduler, r, EndWhy::Finished});
+            if (!now.count(task)) obs.ends.push_back({id, Kind::Routine, r, EndWhy::Finished});
         for (const auto& [task, r] : now) {
             if (a.actions.count(task)) continue;
             Start s;
             s.entity = id;
-            s.name = a.name;
-            s.kind = Kind::Scheduler;
-            s.routine = r;
+            s.entity_name = a.name;
+            s.kind = Kind::Routine;
+            s.name = r;
             obs.starts.push_back(s);
+            a.latest_routine = r;
         }
     }
+    if (now.empty()) a.latest_routine.clear();
     a.actions = std::move(now);
 }
 

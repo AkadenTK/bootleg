@@ -13,21 +13,22 @@ void prompt(Sim& s, int64_t f, Observation& o, int64_t at = 0, DialogState state
     o.dialog.message = 6833;
 }
 
-Start motion(const char* routine, bool loops, int length) {
+Start clip(const char* name, bool loops, int length) {
     Start st;
     st.entity = 0x010E7001;
-    st.name = "Nonterene";
-    st.routine = routine;
+    st.entity_name = "Nonterene";
+    st.kind = Kind::Clip;
+    st.name = name;
     st.loops = loops;
     st.length = length;
     return st;
 }
 
-// A looping motion with a `cycle`-tick cycle started at frame `start`: reports its loops at 30 fps.
-void looping(Observation& o, int64_t f, int64_t start, int cycle, const char* routine = "idl1") {
-    if (f == start) o.starts.push_back(motion(routine, true, cycle));
+// A looping clip with a `cycle`-tick cycle started at frame `start`: reports its loops at 30 fps.
+void looping(Observation& o, int64_t f, int64_t start, int cycle, const char* name = "idl1") {
+    if (f == start) o.starts.push_back(clip(name, true, cycle));
     int64_t ticks = (f - start) * 2;
-    if (f > start && ticks / cycle > (ticks - 2) / cycle) o.loops.push_back({0x010E7001, routine, int(ticks / cycle)});
+    if (f > start && ticks / cycle > (ticks - 2) / cycle) o.loops.push_back({0x010E7001, name, int(ticks / cycle)});
 }
 
 } // namespace
@@ -45,13 +46,13 @@ TEST(gate_motion_40) {
     Sim s;
     s.run(0, 60, [&](int64_t f, Observation& o) {
         prompt(s, f, o);
-        if (f == 0) o.starts.push_back(motion("tlk0", false, 40));
-        if (f == 20) o.ends.push_back({0x010E7001, Kind::Motion, "tlk0", EndWhy::Finished});
+        if (f == 0) o.starts.push_back(clip("tlk0", false, 40));
+        if (f == 20) o.ends.push_back({0x010E7001, Kind::Clip, "tlk0", EndWhy::Finished});
     });
     CHECK_EQ(s.first_open(), 20);
     CHECK_EQ(s.first_press(), 35);
     CHECK_EQ(s.rows[5].gate->held_by.size(), size_t(1));
-    CHECK_EQ(s.rows[5].gate->held_by[0], std::string("motion 0x010E7001 tlk0"));
+    CHECK_EQ(s.rows[5].gate->held_by[0], std::string("clip 0x010E7001 tlk0"));
 }
 
 TEST(gate_loop_30) {
@@ -100,8 +101,8 @@ TEST(gate_motion_and_camera) {
     Sim s;
     s.run(0, 60, [&](int64_t f, Observation& o) {
         prompt(s, f, o);
-        if (f == 0) o.starts.push_back(motion("tlk0", false, 40));
-        if (f == 20) o.ends.push_back({0x010E7001, Kind::Motion, "tlk0", EndWhy::Finished});
+        if (f == 0) o.starts.push_back(clip("tlk0", false, 40));
+        if (f == 20) o.ends.push_back({0x010E7001, Kind::Clip, "tlk0", EndWhy::Finished});
         o.camera_moving = f < 35;
     });
     CHECK_EQ(s.first_open(), 35);
@@ -114,7 +115,7 @@ TEST(gate_effect_running) {
     s.run(0, 90, [&](int64_t f, Observation& o) {
         prompt(s, f, o);
         if (f == 0) {
-            Start st = motion("efx1", false, -1);
+            Start st = clip("efx1", false, -1);
             st.kind = Kind::Effect;
             o.starts.push_back(st);
         }
@@ -129,7 +130,7 @@ TEST(gate_effect_before_event_ignored) {
         prompt(s, f, o, 10);
         if (f < 5) o.event.reset();
         if (f == 0) {
-            Start st = motion("efx1", false, -1);
+            Start st = clip("efx1", false, -1);
             st.kind = Kind::Effect;
             o.starts.push_back(st);
         }
@@ -141,23 +142,43 @@ TEST(gate_never_settles_forced) {
     Sim s;
     s.run(0, 960, [&](int64_t f, Observation& o) {
         prompt(s, f, o);
-        if (f == 0) o.starts.push_back(motion("stck", false, -1));
+        if (f == 0) o.starts.push_back(clip("stck", false, -1));
     });
     CHECK_EQ(s.first_open(), -1);
     CHECK_EQ(s.first_press(), 900);
     CHECK(s.presses.front().second.forced);
     CHECK(s.rows[900].stamp.find("ADV FORCED") != std::string::npos);
-    CHECK_EQ(s.rows[900].gate->held_by[0], std::string("motion 0x010E7001 stck"));
+    CHECK_EQ(s.rows[900].gate->held_by[0], std::string("clip 0x010E7001 stck"));
 }
 
 TEST(gate_pending_holds) {
     Sim s;
     s.run(0, 60, [&](int64_t f, Observation& o) {
         prompt(s, f, o);
-        if (f < 12) o.pending.push_back({0x010E7001, Kind::Motion, "tlk0"});
+        if (f < 12) o.pending.push_back({0x010E7001, Kind::Routine, "oro1"});
     });
     CHECK_EQ(s.first_open(), 12);
-    CHECK_EQ(s.rows[3].gate->held_by[0], std::string("pending motion 0x010E7001 tlk0"));
+    CHECK_EQ(s.rows[3].gate->held_by[0], std::string("pending routine 0x010E7001 oro1"));
+}
+
+TEST(gate_routine_holds_until_it_ends) {
+    // A routine holds the gate until it ends, however long it runs; its clip settles separately.
+    Sim s;
+    s.run(0, 200, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        if (f == 0) {
+            Start r = clip("oro1", false, -1);
+            r.kind = Kind::Routine;
+            o.starts.push_back(r);
+            Start c = clip("or20", false, 86);
+            c.routine = "oro1";
+            o.starts.push_back(c);
+        }
+        if (f == 43) o.ends.push_back({0x010E7001, Kind::Clip, "or20", EndWhy::Finished});
+        if (f == 120) o.ends.push_back({0x010E7001, Kind::Routine, "oro1", EndWhy::Finished});
+    });
+    CHECK_EQ(s.first_open(), 120);
+    CHECK_EQ(s.rows[50].gate->held_by[0], std::string("routine 0x010E7001 oro1"));
 }
 
 TEST(gate_reopens_restarts_hold) {
@@ -176,7 +197,7 @@ TEST(mode_hold_n) {
     apply_setting(s.session.settings(), "mode", "hold 40", err);
     s.run(0, 60, [&](int64_t f, Observation& o) {
         prompt(s, f, o, 3);
-        if (f == 0) o.starts.push_back(motion("stck", false, -1));
+        if (f == 0) o.starts.push_back(clip("stck", false, -1));
     });
     CHECK_EQ(s.first_press(), 43);
     CHECK(s.rows[10].gate.has_value()); // still computed and stamped
@@ -233,8 +254,8 @@ TEST(gate_start_and_finish_same_frame) {
     s.run(0, 30, [&](int64_t f, Observation& o) {
         prompt(s, f, o);
         if (f == 2) {
-            o.starts.push_back(motion("wlk0", false, -1));
-            o.ends.push_back({0x010E7001, Kind::Motion, "wlk0", EndWhy::Finished});
+            o.starts.push_back(clip("wlk0", false, -1));
+            o.ends.push_back({0x010E7001, Kind::Clip, "wlk0", EndWhy::Finished});
         }
     });
     CHECK_EQ(s.first_press(), 15);

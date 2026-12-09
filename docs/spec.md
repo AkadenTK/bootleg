@@ -1,6 +1,7 @@
 # Cutscene capture: shared spec
 
-Version 0 (draft, 2026-12-08; clarified the same day: frame numbering, clock steps, choice numbers).
+Version 0 (draft, 2026-12-08; clarified the same day: frame numbering, clock steps, choice numbers, video default,
+routines and clips).
 
 This spec says what a Final Fantasy XI client, or a plugin running inside one, does to record an event (a cutscene
 or an NPC conversation) frame by frame. It covers the video, a timeline with one row per frame, a text stamp drawn
@@ -25,12 +26,16 @@ anything internally.
   armed, so pre-roll frames already carry their final number. A run's first frame is therefore usually not 0:
   `run.json` records it as `first_frame`, and a frame's index in `video.mkv` is `frame - first_frame`.
 - **Event actor.** An entity the running event names, plus the player.
-- **Motion.** A character animation playing on an entity. It has a **routine name**, the four-character name the
-  game's DAT files give it (`idl0`, `tlk0`, `kesu`). Implementations report the name exactly as the DAT spells it,
-  case included.
-- **Scheduler / effect.** A scripted visual sequence (particles, colour changes, model effects) started on an entity,
-  also known by its four-character DAT name.
-- **Looping motion.** A motion that restarts from its first frame by itself until something replaces or stops it.
+- **Routine.** A named sequence the event script or the server starts on an entity (`tlk0`, `oro1`, `dis0`,
+  `kesu`): the four-character name the script or packet asks for. It may play clips, effects and sounds. It starts when
+  the entity begins it and ends when it finishes (for a gesture, when the entity returns to its idle). Reported by
+  that name, exactly as spelled, case included.
+- **Clip.** A body animation from the DATs that plays on an entity's skeleton (`idl0`, `or20`, `tlk0`'s clips).
+  A clip made of one DAT motion per skeleton part (`or20`, `or21`, `or22`) is one clip, reported by its part-0 name
+  (`or20`). Clips start either from a routine or by themselves (an idle restarting after a gesture).
+- **Effect.** A visual effect started on an entity (particles, colour changes, model effects), by its four-character
+  DAT name.
+- **Looping clip.** A clip that restarts from its first frame by itself until something replaces or stops it.
 
 ## Frame rate
 
@@ -39,7 +44,7 @@ that starts or ends during an update belongs to the frame that update produces. 
 whole number of 60 Hz frames: the real time since the last update, converted to 60 Hz frames with the remainder carried
 to the next update. An on-time frame advances exactly 2, a late one 3 or more, never 1 or a fraction. When a frame takes
 longer than 1/30 s, it still holds one update; the delay shows up in the present times and a bigger clock step, not as
-a skipped frame. Everything the event drives (script, motions, camera, fades, effects) runs on that same clock.
+a skipped frame. Everything the event drives (script, routines, clips, camera, fades, effects) runs on that same clock.
 
 ## Recording
 
@@ -78,13 +83,14 @@ Every frame after that has one row. Fields that would be empty are left out.
 {"frame": 344, "present_us": 11466666, "zone": 230,
  "event": {"id": 615, "actor": "0x010E7001", "clock": 132},
  "packets": [{"dir": "in", "id": "0x034"}],
- "starts": [{"entity": "0x010E7001", "name": "Nonterene", "kind": "motion", "routine": "tlk0", "loops": false,
-             "length": 57}],
- "ends": [{"entity": "0x010E7001", "kind": "motion", "routine": "kesu", "why": "finished"}],
- "loops": [{"entity": "0x0000000E", "routine": "idl0", "count": 3}],
+ "starts": [{"entity": "0x010E7001", "entity_name": "Nonterene", "kind": "routine", "name": "oro1", "length": 96},
+            {"entity": "0x010E7001", "entity_name": "Nonterene", "kind": "clip", "name": "or20", "routine": "oro1",
+             "loops": false, "length": 86}],
+ "ends": [{"entity": "0x010E7001", "kind": "routine", "name": "kesu", "why": "finished"}],
+ "loops": [{"entity": "0x0000000E", "name": "idl0", "count": 3}],
  "camera": "moving", "moving": ["0x010E7001"], "fade": "out",
  "dialog": {"state": "prompt", "message": 6833},
- "gate": {"state": "closed", "held_by": ["motion 0x010E7001 tlk0", "camera"]},
+ "gate": {"state": "closed", "held_by": ["routine 0x010E7001 oro1", "clip 0x010E7001 or20", "camera"]},
  "press": {"kind": "advance", "forced": false},
  "stamp": "F000344 E0615 c00132 | tlk0>Nonterene"}
 ```
@@ -97,9 +103,9 @@ Every frame after that has one row. Fields that would be empty are left out.
 | `event` | while an event runs | Event id, the entity that owns it (server id, hex), and the event clock. |
 | `event_begin` / `event_end` | on those frames | `{"id": 615}`; `event_end` adds `"why": "finished" \| "server" \| "player"`. |
 | `packets` | when any | Event packets that arrived during this frame's update: 0x032-0x034 in, 0x05B and 0x05C out. |
-| `starts` | when any | Motions, schedulers and effects that started on this frame on any event actor. `length` is the routine's length in 60 Hz frames when the DAT gives one. |
-| `ends` | when any | Same, for ones that ended: `finished`, `replaced` or `stopped`. |
-| `loops` | when any | A looping motion finished a cycle on this frame; `count` is the cycles completed since it started. |
+| `starts` | when any | Routines, clips and effects that started on this frame on any event actor: `kind` (`routine`, `clip`, `effect`), `name`, the entity and its name. A clip names the `routine` that played it, if any, and says whether it `loops`. `length` is the length in 60 Hz frames when the DAT gives one. |
+| `ends` | when any | Same, for ones that ended, with `why`: `finished`, `replaced` or `stopped`. |
+| `loops` | when any | A looping clip finished a cycle on this frame; `count` is the cycles completed since it started. |
 | `camera` | while an event runs | `"moving"` while the event moves the camera, `"still"` otherwise. |
 | `moving` | when any | Entities walking or turning toward a point the event set. |
 | `fade` | when any | `"out"` or `"in"` while a screen fade runs. |
@@ -116,12 +122,12 @@ themselves are never pressed.
 
 The gate is **open** when every one of these is settled:
 
-1. **Motions on event actors**, including an idle the client restarts by itself after a gesture. A motion that does
-   not loop is settled when it ends. A looping motion is settled at
+1. **Routines and clips on event actors.** A routine is settled when it ends. A clip that does not loop is settled
+   when it ends. A looping clip, including an idle the client restarts by itself after a gesture, is settled at
    the first loop end at or after max(one full cycle, 2 s) from its start: a 3 s loop after one cycle, a 0.5 s loop
    after four, a 0.7 s loop after three (2.1 s). An idle loop that started long ago is therefore already settled.
-2. **Schedulers and effects** started during the event: ended, or running for 2 s.
-   A motion, scheduler or effect the event has asked for but that hasn't started yet holds the gate as pending.
+2. **Effects** started during the event: ended, or running for 2 s.
+   A routine or effect the event has asked for but that hasn't started yet holds the gate as pending.
 3. **Camera**: `still`.
 4. **Scripted movement**: no entity in `moving`.
 5. **Fades**: none running.
@@ -147,14 +153,14 @@ the client waits for a `choose N` command, marking `pause` on each frame.
 | Situation (all at 30 fps, prompt shown at frame 0) | Gate opens at frame |
 |---|---|
 | Nothing running | 0 |
-| A 40-frame (60 Hz) motion started at frame 0 | 20 |
-| A looping motion with a 30-frame (60 Hz) cycle started at frame 0 | 60 (2 s, four cycles) |
-| A looping motion with a 42-frame (60 Hz) cycle started at frame 0 | 63 (2.1 s, three cycles) |
-| A looping motion with a 180-frame (60 Hz) cycle started at frame 0 | 90 (one cycle, 3 s) |
+| A 40-frame (60 Hz) clip started at frame 0 | 20 |
+| A looping clip with a 30-frame (60 Hz) cycle started at frame 0 | 60 (2 s, four cycles) |
+| A looping clip with a 42-frame (60 Hz) cycle started at frame 0 | 63 (2.1 s, three cycles) |
+| A looping clip with a 180-frame (60 Hz) cycle started at frame 0 | 90 (one cycle, 3 s) |
 | A looping `idl0` started 300 frames before the prompt | 0 |
-| A 40-frame motion, plus a camera move ending at frame 35 | 35 |
+| A 40-frame clip, plus a camera move ending at frame 35 | 35 |
 | An effect still running at 2 s | 60 |
-| A motion that never ends and never loops | none: forced press at frame 900 |
+| A clip that never ends and never loops | none: forced press at frame 900 |
 
 With the default hold of 15 frames, each press happens 15 frames after the "opens at" frame.
 
@@ -171,7 +177,8 @@ F000344 E0615 c00132 | GATE | tlk0>Nonterene kesu>Akaden +2
 
 - `F` frame number, `E` event id, `c` event clock (`----` outside an event).
 - Flags in this order, when set: `GATE`, `ADV`, `CHOICE`, `FORCED`.
-- Up to three starts of this frame as `routine>entity name`, then `+N` for the rest.
+- Up to three starts of this frame as `name>entity name`, routines first, then clips that no routine started (an
+  idle restarting), then `+N` for the rest.
 
 The stamp has an on/off setting. Turning it off changes nothing else: the timeline and the video stay frame for frame
 the same.

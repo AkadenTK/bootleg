@@ -1,10 +1,8 @@
-// Follows the event actors frame by frame: the motion each one plays, the actions (schedulers) running on it,
-// and whether it moves. Turns what changed since the last frame into the timeline's starts, ends, loops and
-// moving lists.
+// Follows the event actors frame by frame: the clip each one plays, the routines running on it, and whether it
+// moves. Turns what changed since the last frame into the timeline's starts, ends, loops and moving lists.
 #pragma once
 #include <cstdint>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -19,8 +17,8 @@ public:
     void clear() { actors_.clear(); }
 
 private:
-    struct Motion {
-        std::string routine;
+    struct Clip {
+        std::string name;
         float time = 0;
         bool loops = false;
         bool finished = false;
@@ -28,14 +26,15 @@ private:
     };
     struct Actor {
         std::string name;
-        Motion motion;
-        std::map<uintptr_t, std::string> actions; // scheduler task -> its action name
+        Clip clip;
+        std::map<uintptr_t, std::string> actions; // routine task -> its name
+        std::string latest_routine;               // the last routine that started and is still running
         float x = 0, y = 0, z = 0, yaw = 0;
         uint32_t seen = 0;
     };
 
-    void update_motion(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs);
-    void update_actions(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs);
+    void update_clip(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs);
+    void update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs);
 
     std::map<uint32_t, Actor> actors_;
     uint32_t frame_ = 0;
