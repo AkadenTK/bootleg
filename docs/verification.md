@@ -19,7 +19,7 @@ Test events:
 | `present_us` | Video timestamps read with ffprobe against `present_us` for every frame of every run. | Equal to the microsecond in all runs (A: 781, 694, 1120 frames; B: 7957 frames). |
 | `zone` | Against the zone the game showed. | 230 and 235 as expected. |
 | `event` id and actor | Against the event start packet (`packets` on the same frame) and the NPC's id. | Match. |
-| `event_begin` | The frame on which the client first runs the event's script. The 0x032 packet arrives on the same frame in A. | As specified. |
+| `event_begin` | The frame on which the client first runs the event's script. The 0x032 packet arrives on the same frame in A. In B, event 7's 0x032 arrives 35-49 frames before its tick 0 (it varies by run): no script instruction runs in between, the client is setting the event up on its actors, and no frame is late. | As specified. |
 | `event_end`, `why` | End frame against the last message and the 0x05B packet sent right after; `finished` for every completed event. Player cancels and server cancels were not tested. | `finished` correct; `player` and `server` untested. |
 | `event.clock` | Each step against the client's own per-update step. | Matches by construction. Over B: 7737 steps of 2, 43 of 3, 1 of 4. See "Clock" below. |
 | `packets` | 0x032 in at the start of A, 0x05B out at its end, against the packets recorded for the conversation. | Present on the expected frames. |
@@ -29,7 +29,7 @@ Test events:
 | `loops` | Cycle counts of idles and talking loops in A. | Plausible cycle lengths (idle about 47 frames); not checked frame by frame against the video. |
 | `length` | Clips that play once: `length` against the frames from their start row to their `finished` row in A. Looping clips: the cycle (idle 93, about 46.5 frames). Routines: `length` against the event clock between their start and end rows, A and B. | Clips: a routine's clip reports its step's duration, start row to `finished` row: ta00 53 vs 54, or00 72 vs 72, or20 96 vs 96, dis0 93 vs 94 (the 1-tick differences are the 2-tick frame grid). Routines cover the whole routine: in A, oro1 96, oro0 184, tlk0 239, dis0 93, ending 98, 186, 242, 96 ticks after they start. In B, 51 of 55 routines with a `length` end 2 or 3 ticks after it (the next frame); fades report 60 or 120 and match the brightness ramps. The other four: two end early because the script replaced them (`@tr0` at 30 of 255, `ten0` at 18 of 53) and two scene sequences ran longer than their length (`s004` 904 vs 780, `s028` 454 vs 421). `init` and `hwpc` have no length (left out). |
 | `camera` | B's camera pans and cuts against the rows. A has a fixed camera. | `moving` while the camera moves; `still` otherwise. |
-| `moving` | B's walking actors against the video (player and NPCs walking in the introduction); the turns at the start of A from the side against the video. | Listed while they walk or turn. In A from 90 degrees, Gondebaud's and the player's turns are listed from clock 2 to 26 and 30, and the video shows Gondebaud turning until about clock 24-28. An earlier build listed a turn on one frame only (the heading it read jumps to the end of the turn at once), and before that read the wrong position and listed nothing. |
+| `moving` | B's walking actors against the video (player and NPCs walking in the introduction); the turns at the start of A from the side against the video. | Listed while they walk or turn (2043 rows in a 7881-frame run of B). In A from 90 degrees, Gondebaud's and the player's turns are listed from clock 2 to 26 and 30, and the video shows Gondebaud turning until about clock 24-28. An earlier build listed a turn on one frame only (the heading it read jumps to the end of the turn at once), and before that read the wrong position and listed nothing. |
 | `fade` | Against B's video brightness (mean luma per frame). | Every detected fade matches a brightness ramp to about a frame: `out` 2558-2618 (90 to 0), `in` 2812-2872 (5 to 79), `out` 7758-7818 (94 to 6), and the introduction's slow `in` over about 300 frames. One `out` (2741-2801) runs while the screen is already black, as the script asks. Fades hold the gate (144 gated frames in B). |
 | `dialog.state` | `prompt` against each message waiting for Enter in A and B (chat log timestamps), `showing` against the narration of B's event 0 that closes by itself, `choice` while the choice menu shows. | Match. B's narration (7416-7424) is `showing` for 150, 180 or 210 frames each (5, 6 or 7 s, as each message's text asks) and then `none`; none of it is pressed. An earlier build reported it as `prompt` and pressed on it. |
 | `dialog.message` | Message numbers against the order of messages in A (15622, 15624, 15680, 15681, the choice 15628, then 15629 or 15630 depending on the answer). | Consistent and different per message; the choice has its own number (an earlier build kept the previous message's number while the choice showed). |
@@ -73,11 +73,13 @@ checked in game, below.
 In game (A, answer 2), the choice opens one frame after the NPC begins a gesture routine; the gate held for the
 routine, its clip and the idle that starts when the gesture finishes, and opened 136 frames after the choice
 appeared. Each of the five prompts and the choice opened its gate once, and every press came `hold` frames after it.
+Re-recorded after these fixes (2026-12-09, load average 9-11): A from 90 degrees, 160 degrees and in
+front, and B; `tools/check_run.py` passed on all four, every press `hold` frames after its gate, no late frames.
 In A from the side (90 degrees), the NPC's turn plays `idl0` as a 240-tick step; after each later gesture the idle
 restarts with its own 93-tick cycle and the gate opens at its second loop end (choice: idle restarts at clock 930, gate
 1116; last prompt: 1251, gate 1441), as it does from in front. The player's turn ends in the same way: its idle
 restarts once, with its own 128-tick cycle, on the frame the turn's step ends. B's event 0 has no prompt (its text
-closes by itself). Of B's 36 prompts, one reopened its gate: the choice 7452, where the NPC's idle restarted after a talking loop eight frames after the gate
+closes by itself). Of B's 36 prompts and choices (all in event 7), one reopened its gate: the choice 7452, where the NPC's idle restarted after a talking loop eight frames after the gate
 opened (that idle is a clip no routine announces, reported with `seen_late`). No forced press.
 
 A run's gate also forgets what it followed when an event ends: an idle that restarted just before event 3504 ended
