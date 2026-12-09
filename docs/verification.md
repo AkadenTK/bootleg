@@ -23,12 +23,12 @@ Test events:
 | `event_end`, `why` | End frame against the last message and the 0x05B packet sent right after; `finished` for every completed event. Player cancels and server cancels were not tested. | `finished` correct; `player` and `server` untested. |
 | `event.clock` | Each step against the client's own per-update step. | Matches by construction. Over B: 7737 steps of 2, 43 of 3, 1 of 4. See "Clock" below. |
 | `packets` | 0x032 in at the start of A, 0x05B out at its end, against the packets recorded for the conversation. | Present on the expected frames. |
-| `starts` / `ends` (clips) | Against the video: the NPC's gestures and idles in A, frame by frame around each start. A clip's start frame is the frame the client switches to it; the pose blends over the next frames and visibly changes by the second frame. One-shot clips end `finished` when they reach their last frame, are followed by an idle restart (a clip with no `routine`), and end `replaced` when another replaces them first. | Consistent with the video in every case looked at (A: or00, or10, or20, idl0, ta00, tlk0, dis0, tb00/tb10/tb20, pas0). |
+| `starts` / `ends` (clips) | Against the video: the NPC's gestures and idles in A. A clip's start frame is the frame the client switches to it; the pose blends over the next frames and visibly changes by the second frame (checked frame by frame for or00). One-shot clips end `finished` on their last frame and are followed by an idle restart (a clip with no `routine`); a clip replaced first ends `replaced`. | The sequence of clips matches the NPC's gestures in A (ta00, tlk0, or00, or10, or20, idl0, dis0, tb00-tb20, pas0); frame-exact only checked for or00. |
 | `starts` / `ends` (routines) | Against the gestures in A: a routine starts when the NPC begins it and ends when the NPC returns to its idle (about 47 frames for oro1). | As specified. Two routines started on one actor in the same frame would share a name (not seen). |
-| `loops` | Cycle counts of idles and talking loops against their visible cycles in A and B. | Consistent. |
+| `loops` | Cycle counts of idles and talking loops in A. | Plausible cycle lengths (idle about 47 frames); not checked frame by frame against the video. |
 | `length` | Not written. | Limit. |
 | `camera` | B's camera pans and cuts against the rows. A has a fixed camera. | `moving` while the camera moves; `still` otherwise. |
-| `moving` | B's walking actors against the video. | Listed while they walk or turn. |
+| `moving` | B's walking actors against the video (player and NPCs walking in the introduction). | Listed while they walk or turn (1913 rows in a 22843-frame run of B). An earlier build read the wrong position and listed nothing. |
 | `fade` | Not detected. | Limit: never written. |
 | `dialog.state` | `prompt` against each message waiting for Enter in A and B (chat log timestamps), `choice` while the choice menu shows. | Match. `showing` is never reported (see `docs/spec-notes.md`). |
 | `dialog.message` | Message numbers against the order of messages in A (15622, 15624, 15680, 15681, then 15629 or 15630 depending on the answer). | Consistent and different per message. |
@@ -94,8 +94,16 @@ time covered 16626 60 Hz frames). The timeline reports the client's own steps.
 
 ## Audio
 
-Not captured: `run.json` says `"audio": "none"`, and `audio_offset_ms` is null. Present times are exact, so audio
-recorded outside the game can be aligned to the video.
+Source: the game's own mixed output, captured in the game process as the client hands it to the audio system
+(48 kHz, 2 channels on the test machine), stamped with the time of each hand-over and cut to the run's first frame.
+`audio.flac` has the video's length to within a sample (A: 27.218042 s audio, 27.218052 s video).
+
+Offset: measured against a separate recording of the same event (screen capture plus the desktop's audio
+sink, assumed in sync with each other). Cross-correlating the two audio tracks gave the mapping between them (their
+time = ours + 5.920 s); the frame where the choice window appears gave the mapping between the videos (their time =
+ours + 5.955 s). So a sound sits 35 ms later in `audio.flac` than the frame it belongs to. The measurement's
+resolution is about one frame (33 ms) and it relies on the reference recording's own sync. `run.json` records
+`"audio_offset_ms": 35`.
 
 ## Known limits
 
@@ -104,5 +112,6 @@ recorded outside the game can be aligned to the video.
 - No `length` for routines and clips; no `options` for choices.
 - `event_end` `why`: `player` and `server` untested.
 - Frames right after arming can be late while the encoder starts (listed in `late_frames`).
+- The audio offset was measured once, on one event, to about one frame.
 - An event already running when bootleg is loaded is not recorded.
 - Ashita v4 only.

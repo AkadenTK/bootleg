@@ -150,6 +150,19 @@ deleted. When a run ends, an export thread waits for the segments holding its la
 each SimpleBlock), and writes `video.mkv` frame by frame with the exact present times, opening one segment at a time.
 ffmpeg's own timestamps are rounded to milliseconds, so they are not used.
 
+## Audio
+
+bootleg opens a shared-mode render stream of its own on the default device (on a thread of its own, with COM
+initialised there), takes the render client's vtable from it, and replaces `GetBuffer` (slot 3) and `ReleaseBuffer`
+(slot 4). Every render client in the process shares that vtable, so the client's DirectSound mixer, which writes its
+final mix through a render client, goes through the hooks: `GetBuffer` remembers the buffer per client, and
+`ReleaseBuffer` copies the released frames (zeros when flagged silent) with the time of the hand-over. bootleg follows
+the first client that delivers audio. The format is the device's mix format, which the client's mixer uses (checked:
+the captured length matches the video's). A writer thread appends the samples to `audio.raw` in the buffer directory.
+At export, the sample handed over at time t is taken as `intercept + rate * t`, the intercept being the median over
+the blocks around the run; ffmpeg cuts `[start, start + video length)` with `atrim` and writes FLAC. The hooks are
+removed when bootleg unloads.
+
 ## Sources
 
 - atom0s, [XiEvents](https://github.com/atom0s/XiEvents) (AGPL-3.0): documentation of the event VM's structures,

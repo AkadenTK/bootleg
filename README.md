@@ -112,8 +112,8 @@ Fields that would be empty are left out. Frame numbers count from arming, so a r
 the video's frame index is `frame - first_frame`.
 
 `run.json` holds the implementation name and version, spec version, back buffer size, `first_frame`, frame count, the
-events of the run (id, owner, first and last frame, how each ended), the settings used, the audio source
-(`"none"`), `late_frames` (frames whose update advanced the game by more than two 60 Hz frames), `wrong_frames`
+events of the run (id, owner, first and last frame, how each ended), the settings used, the audio source with
+`audio_file` and `audio_offset_ms` (or `"audio": "none"`), `late_frames` (frames whose update advanced the game by more than two 60 Hz frames), `wrong_frames`
 (frames known to be wrong, for example a frame that could not be read back and was written black), whether the run
 was cut short by `disarm`, and the video file or the reason it failed.
 
