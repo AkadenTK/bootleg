@@ -61,7 +61,11 @@ private:
     // Whether the event message `message` closes by itself instead of waiting for the player (read from the loaded
     // message file once per message).
     bool closes_by_itself(int64_t message);
-    std::pair<int64_t, bool> timed_message_{-1, false};
+    struct TimedMessage {
+        uintptr_t file = 0; // the zone's message file it was read from
+        int64_t number = -1;
+        bool timed = false;
+    } timed_message_;
     std::optional<uint32_t> saved_divisor_;
     ActorTracker actors_;
 

@@ -102,18 +102,17 @@ Observation Game::observe() {
         obs.event_end = std::make_pair(event_->id, cancelled ? EventEndWhy::Player : EventEndWhy::Finished);
         event_.reset();
         message_ = -1;
-        timed_message_ = {-1, false};
+        timed_message_ = {};
     } else if (event_) {
         event_->clock += obs.step;
     }
 
     if (event_) {
         actors_.update(event_actors(owner), obs);
-        // A routine the script is loading holds the gate until it starts: the load-routine opcodes run again each
-        // update until it has loaded. A scheduler the script starts by name (0x45) runs once, so it is pending only
-        // on that update; it has always started in the same update (B).
+        // A routine the script is loading holds the gate until it starts. (A scheduler the script starts by name,
+        // 0x45, starts in the same update: B, every one.)
         for (const auto& op : ops) {
-            if (!op.action || (op.opcode != 0x5B && op.opcode != 0x66 && op.opcode != 0x45)) continue;
+            if (!op.action || (op.opcode != 0x5B && op.opcode != 0x66)) continue;
             char name[5] = {};
             std::memcpy(name, &op.action, 4);
             bool started = false;
@@ -145,10 +144,10 @@ Observation Game::observe() {
 
 bool Game::closes_by_itself(int64_t message) {
     if (message < 0 || !a_.event_messages) return false;
-    if (message == timed_message_.first) return timed_message_.second;
     // The event message file loaded for the zone, already decoded (docs/INTERNALS.md, "Timed text").
     const uintptr_t file = read<uintptr_t>(a_.event_messages);
     if (!file) return false;
+    if (file == timed_message_.file && message == timed_message_.number) return timed_message_.timed;
     auto word = [file](uint32_t at) -> std::optional<uint32_t> {
         uint32_t v;
         if (!client::read_bytes(file + at, &v, sizeof v)) return std::nullopt;
@@ -159,8 +158,8 @@ bool Game::closes_by_itself(int64_t message) {
     std::string text(std::min<uint32_t>(to - from, 0x1000), '\0');
     // A file that can't be read yet isn't remembered, so the next frame tries again.
     if (!client::read_bytes(file + 4 + from, text.data(), text.size())) return false;
-    timed_message_ = {message, bootleg::closes_by_itself(text)};
-    return timed_message_.second;
+    timed_message_ = {file, message, bootleg::closes_by_itself(text)};
+    return timed_message_.timed;
 }
 
 std::vector<std::string> Game::choice_options() const {

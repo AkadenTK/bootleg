@@ -65,7 +65,10 @@ starting during the hold and reopens (the hold counts again; a fade, an idle res
 hold starting a new gate, `hold N` and `manual` modes, choice answers in order, waiting for `choose N`, a press that
 didn't take (repeated after 60 frames), a clip that starts and finishes within one update, an idle restarting after a
 step that played the same clip (counted from the restart, and not ended by that step's end on the same frame), and
-text that closes by itself (no gate, no press).
+text that closes by itself (no gate, no press). The turn rule is unit-tested on the drawn headings measured through
+Gondebaud's turn (`tests/turn_tests.cpp`), and the message-file lookup and timed-text test on messages from the
+game's files (`tests/text_tests.cpp`). The actor tracker itself (`src/win`) has no host tests; its fixes were
+checked in game, below.
 
 In game (A, answer 2), the choice opens one frame after the NPC begins a gesture routine; the gate held for the
 routine, its clip and the idle that starts when the gesture finishes, and opened 136 frames after the choice

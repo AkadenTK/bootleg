@@ -112,6 +112,11 @@ TEST(text_event_message_span) {
     CHECK(closes_by_itself(got[1]));
     CHECK(!event_message_span(word, 3, from, to));
     CHECK(!event_message_span(word, -1, from, to));
+    // The length word with the flag the files on disk carry.
+    const uint32_t flagged = size | 0x10000000;
+    std::memcpy(file.data(), &flagged, 4);
+    CHECK(event_message_span(word, 2, from, to));
+    CHECK_EQ(file.substr(4 + from, to - from), texts[2]);
     // A file that can't be read.
     CHECK(!event_message_span([](uint32_t) { return std::optional<uint32_t>(); }, 0, from, to));
 }

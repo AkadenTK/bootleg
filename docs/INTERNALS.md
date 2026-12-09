@@ -10,7 +10,8 @@ follow events instead of reading the wrong memory.
 
 ## Layout of the code
 
-- `src/core/`: plain C++, no Windows. Settings and commands, the gate and the press logic (`gate.cpp`), the stamp,
+- `src/core/`: plain C++, no Windows. Settings and commands, the gate and the press logic (`gate.cpp`), when an actor counts as turning
+  (`turn.cpp`), timed text and the message-file lookup (`text.cpp`), the stamp,
   timeline rows, runs (`recorder.cpp`), the per-frame glue (`session.cpp`), and Matroska writing, indexing and remuxing
   (`mkv.cpp`). Unit-tested on the build host (`tools/build.sh test`).
 - `src/win/`: Windows and client code shared by both hosts. `host.cpp` is the per-frame pipeline and commands;
@@ -199,9 +200,8 @@ and blend-out 20). Read from the game's own files first (`ROM/70/114.DAT` and ot
 `tlk0`, `thk1`, `pas0`; the same bytes are in memory), then from Gondebaud's schedules live. Every scheduler task is a
 routine, the ones the script starts by name with 0x45 (load and start a scheduler on two entities, 4cc in operand 11)
 included: scene schedules `s000`-`s028`, fades, `ovl1`. An earlier build reported those as effects and let them go
-after 2 s; the spec's routine is the named sequence the script asks for. A load-routine opcode (0x5B, 0x66, run again every
-update until loaded, and 0x45, run once and pending only on that update) whose routine hasn't started is reported as
-pending, with the
+after 2 s; the spec's routine is the named sequence the script asks for. A load-routine opcode (0x5B, 0x66; run again every
+update until loaded) whose routine hasn't started is reported as pending, with the
 routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
 
 An earlier build named a routine by entity +0x1EC (the 4cc of the action the entity was last told to perform) and

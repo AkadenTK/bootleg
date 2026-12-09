@@ -77,9 +77,13 @@ bool closes_by_itself(std::string_view message) {
 
 bool event_message_span(const std::function<std::optional<uint32_t>(uint32_t at)>& word, int64_t number,
                         uint32_t& from, uint32_t& to) {
-    const std::optional<uint32_t> size = word(0), first = word(4);
+    // The length word may carry the 0x10000000 flag the files on disk have.
+    std::optional<uint32_t> size = word(0);
+    const std::optional<uint32_t> first = word(4);
+    if (size) *size &= 0x0FFFFFFF;
     // The client looks up numbers up to (first offset - 4) / 4; the text of the last one runs to the end of the file.
-    if (!size || !first || *first < 8 || *first > *size - 4 || number < 0 || uint64_t(number) > (*first - 4) / 4)
+    if (!size || !first || *size < 12 || *first < 8 || *first > *size - 4 || number < 0 ||
+        uint64_t(number) > (*first - 4) / 4)
         return false;
     const uint32_t n = uint32_t(number);
     const std::optional<uint32_t> start = word(4 + n * 4);

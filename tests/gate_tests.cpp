@@ -243,7 +243,7 @@ TEST(gate_restart_and_finish_in_one_update) {
         if (f == 0) {
             o.ends.push_back({0x010E7001, Kind::Clip, "ta00", EndWhy::Replaced});
             o.starts.push_back(clip("ta00", false, 2));
-            o.ends.push_back({0x010E7001, Kind::Clip, "ta00", EndWhy::Finished});
+            o.ends.push_back({0x010E7001, Kind::Clip, "ta00", EndWhy::Finished, true});
         }
     });
     CHECK_EQ(s.first_open(), 0);
@@ -260,6 +260,21 @@ TEST(gate_step_replaces_a_clip_it_never_saw_start) {
             o.starts.push_back(clip("idl0", false, 40));
         }
         if (f == 20) o.ends.push_back({0x010E7001, Kind::Clip, "idl0", EndWhy::Finished});
+    });
+    CHECK_EQ(s.first_open(), 20);
+}
+
+TEST(gate_two_steps_in_one_update) {
+    // Two steps start in one update: the first is replaced by the second at once. Only the second holds the gate.
+    Sim s;
+    s.run(0, 60, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        if (f == 0) {
+            o.starts.push_back(clip("ta00", true, 30));
+            o.starts.push_back(clip("tlk0", false, 40));
+            o.ends.push_back({0x010E7001, Kind::Clip, "ta00", EndWhy::Replaced, true});
+        }
+        if (f == 20) o.ends.push_back({0x010E7001, Kind::Clip, "tlk0", EndWhy::Finished});
     });
     CHECK_EQ(s.first_open(), 20);
 }
@@ -355,7 +370,7 @@ TEST(gate_start_and_finish_same_frame) {
         prompt(s, f, o);
         if (f == 2) {
             o.starts.push_back(clip("wlk0", false, -1));
-            o.ends.push_back({0x010E7001, Kind::Clip, "wlk0", EndWhy::Finished});
+            o.ends.push_back({0x010E7001, Kind::Clip, "wlk0", EndWhy::Finished, true});
         }
     });
     CHECK_EQ(s.first_press(), 15);

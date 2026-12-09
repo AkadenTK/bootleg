@@ -1,7 +1,6 @@
 #include "core/gate.h"
 
 #include <algorithm>
-#include <set>
 #include <vector>
 
 #include "core/json.h"
@@ -21,22 +20,10 @@ GateResult Gate::update(const Observation& obs) {
     if (!in_event) items_.clear();
 
     // Ends apply before this frame's starts (a routine replaced by another is gone before it starts; a step that
-    // ends as a clip of the same name restarts, like an idle after a step that played it, ends the step), except an
-    // end of something that also started this frame when there is no older one for it to end (none followed, and the
-    // end isn't a replacement of one the gate never saw start): it started and finished within one update, so that
-    // end applies after the start.
+    // ends as a clip of the same name restarts, like an idle after a step that played it, ends the step), except the
+    // end of one that started and ended within this update, which applies after its start.
     std::vector<bool> after(obs.ends.size(), false);
-    std::set<Key> ended_before;
-    for (size_t i = 0; i < obs.ends.size(); ++i) {
-        const End& e = obs.ends[i];
-        const Key key{e.entity, int(e.kind), e.name};
-        bool started = false;
-        for (const Start& s : obs.starts) started = started || (s.entity == e.entity && s.kind == e.kind && s.name == e.name);
-        if (!started) continue;
-        const bool older = items_.count(key) || e.why == EndWhy::Replaced;
-        if (older && !ended_before.count(key)) ended_before.insert(key);
-        else after[i] = true;
-    }
+    for (size_t i = 0; i < obs.ends.size(); ++i) after[i] = obs.ends[i].same_update;
     for (size_t i = 0; i < obs.ends.size(); ++i)
         if (!after[i]) items_.erase(Key{obs.ends[i].entity, int(obs.ends[i].kind), obs.ends[i].name});
     for (const Start& s : obs.starts) {

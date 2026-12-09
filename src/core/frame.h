@@ -36,6 +36,9 @@ struct End {
     Kind kind = Kind::Clip;
     std::string name;
     EndWhy why = EndWhy::Finished;
+    // Ends the one that started in this same update (it started and ended within one update), not one running
+    // before it. Not written to the timeline.
+    bool same_update = false;
 };
 
 struct Loop {

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "core/turn.h"
 #include "win/client.h"
 #include "win/util.h"
 
@@ -20,21 +21,6 @@ std::string fourcc(const uint8_t* p) {
 }
 
 constexpr float kMoveEpsilon = 0.0005f;
-// A turn eases the drawn heading toward the new one; the actor is turning while the two differ by more than this
-// (2 degrees: a quarter turn takes about 13 frames to get there at 30 fps).
-constexpr float kTurnEpsilon = 0.035f;
-// ... and while it still eases: at 2 degrees off it moves about half a degree a frame.
-constexpr float kTurnStepEpsilon = 0.0005f;
-
-// The difference between two headings in radians, wrapped to [-pi, pi].
-float heading_gap(float a, float b) {
-    constexpr float kPi = 3.14159265f;
-    float d = std::fmod(a - b, 2 * kPi);
-    if (d > kPi) d -= 2 * kPi;
-    if (d < -kPi) d += 2 * kPi;
-    return d;
-}
-
 // A clip's length in 60 Hz frames (client.h, `motion`): for a looping clip one cycle, its frame count over the
 // frames it advances per 60 Hz frame; for a clip that plays once, the time from the frame it started to its end (it
 // starts a little way in). -1 when it can't be read.
@@ -75,12 +61,9 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
         if (actor) client::read_bytes(actor + client::actor::kPosition, pos, sizeof pos);
         bool moved = false;
         for (int k : {0, 1, 2, 4, 5, 6}) moved = moved || std::fabs(pos[k] - a.pose[k]) > kMoveEpsilon;
-        // An actor the client stops drawing (out of view) stops easing: only a heading that is still easing counts.
         if (actor && is_skeleton(actor)) {
             const float drawn = read<float>(actor + client::actor::kDrawnHeading);
-            const bool easing = std::fabs(heading_gap(drawn, a.drawn_heading)) > kTurnStepEpsilon;
-            if (std::isfinite(drawn) && std::isfinite(pos[5]) && easing && std::fabs(heading_gap(drawn, pos[5])) > kTurnEpsilon)
-                moved = true;
+            moved = moved || turning(drawn, a.drawn_heading, pos[5]);
             a.drawn_heading = drawn;
         }
         if (!inserted && moved) obs.moving.push_back(id);
@@ -106,7 +89,7 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     if (!was.name.empty() && !was.finished) {
         // A step that played its whole length finished, even when the next one takes over on the same frame.
         const bool done = was.end_tick >= 0 && tick_ >= was.end_tick;
-        obs.ends.push_back({id, Kind::Clip, was.name, done ? EndWhy::Finished : EndWhy::Replaced});
+        obs.ends.push_back({id, Kind::Clip, was.name, done ? EndWhy::Finished : EndWhy::Replaced, was.started == tick_});
     }
     Start s;
     s.entity = id;
@@ -122,12 +105,9 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     c.started = tick_;
     c.routine = routine;
     // A clip reported before it reaches the slot replaces the entry the slot holds now; it has reached the slot
-    // once the slot holds another entry under its name, or that entry starts over (an idle restarting after a step
-    // that played the same clip has the same name as the entry it replaces). Until then `time` is the old entry's.
-    if (!c.seen) {
-        c.entry = was.entry;
-        c.time = was.time;
-    }
+    // once the slot holds another entry under its name (an idle restarting after a step that played the same clip
+    // has the same name as the entry it replaces).
+    if (!c.seen) c.entry = was.entry;
     a.clip = c;
 }
 
@@ -162,16 +142,14 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
     if (!was.seen) {
         // Still blending in, unless it has been far too long: then the slot is right after all.
         const bool overdue = tick_ - was.started > std::max(was.blend_in, 10) + 20;
-        // A new entry, or the same entry starting over (the client may reuse the replaced entry's memory).
-        const bool arrived = queue != was.entry || now.time + 1e-4f < was.time;
-        if (now.name == was.name && (arrived || overdue)) {
+        if (now.name == was.name && (queue != was.entry || overdue)) {
             was.seen = true; // its blend-in is over
             was.entry = queue;
             was.time = now.time;
             was.finished = now.finished;
             // The idle's cycle, when it wasn't known: a routine's steps give only how long they play it.
             if (now.loops && was.name == a.idle && a.idle_length < 0) a.idle_length = clip_length(queue, raw, true, now.time);
-            if (was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Finished});
+            if (was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Finished, was.started == tick_});
             return;
         }
         if (!overdue) return;
@@ -191,11 +169,11 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
             a.idle = now.name;
             a.idle_length = length;
         }
-        if (now.finished) obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished});
+        if (now.finished) obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished, true});
         return;
     }
     if (now.finished && !was.finished) {
-        obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished});
+        obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished, was.started == tick_});
         was.finished = true;
         // A routine's clip that played to its end with no step of a routine left to come: the actor blends back
         // into its idle from this frame, as after a gesture's last step.
