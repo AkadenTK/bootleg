@@ -15,7 +15,15 @@ GateResult Gate::update(const Observation& obs) {
     tick_ += obs.step;
     const bool in_event = obs.event.has_value();
 
-    for (const End& e : obs.ends) items_.erase(Key{e.entity, int(e.kind), e.routine});
+    // An end for something that also started this frame (it started and finished within one update) applies
+    // after the start; every other end applies first, so a routine replaced by another is gone before it starts.
+    auto started_now = [&](const End& e) {
+        for (const Start& s : obs.starts)
+            if (s.entity == e.entity && s.kind == e.kind && s.routine == e.routine) return true;
+        return false;
+    };
+    for (const End& e : obs.ends)
+        if (!started_now(e)) items_.erase(Key{e.entity, int(e.kind), e.routine});
     for (const Start& s : obs.starts) {
         Item item;
         item.kind = s.kind;
@@ -25,6 +33,8 @@ GateResult Gate::update(const Observation& obs) {
         item.in_event = in_event;
         items_[Key{s.entity, int(s.kind), s.routine}] = item;
     }
+    for (const End& e : obs.ends)
+        if (started_now(e)) items_.erase(Key{e.entity, int(e.kind), e.routine});
     for (const Loop& l : obs.loops) {
         auto it = items_.find(Key{l.entity, int(Kind::Motion), l.routine});
         if (it == items_.end()) continue;

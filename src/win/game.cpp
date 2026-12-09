@@ -38,6 +38,22 @@ void Game::packet(bool incoming, uint16_t id, const uint8_t* data, uint32_t size
     packets_.push_back({incoming, id});
 }
 
+std::vector<uintptr_t> Game::event_actors(uint32_t owner) const {
+    static constexpr uint32_t kEntities = 0x900;
+    std::vector<uintptr_t> table(kEntities);
+    std::vector<uintptr_t> out;
+    if (!client::read_bytes(a_.actors, table.data(), table.size() * sizeof(uintptr_t))) return out;
+    for (uintptr_t e : table) {
+        if (!e) continue;
+        const bool scripted = read<uintptr_t>(e + client::entity::kEvent) != 0;
+        const bool is_owner = read<uint32_t>(e + client::entity::kServerId) == owner;
+        const bool is_player = (read<uint32_t>(e + client::entity::kSpawnFlags) & client::entity::kLocalPlayer) ==
+                               client::entity::kLocalPlayer;
+        if (scripted || is_owner || is_player) out.push_back(e);
+    }
+    return out;
+}
+
 std::string Game::entity_name(uint32_t server_id) const {
     for (uint32_t i = 0; i < 0x900; ++i) {
         uintptr_t e = read<uintptr_t>(a_.actors + i * 4);
@@ -87,6 +103,23 @@ Observation Game::observe() {
     }
 
     if (event_) {
+        actors_.update(event_actors(owner), obs);
+        // An action the script is loading holds the gate until it starts.
+        for (const auto& op : ops) {
+            if (!op.action) continue;
+            char name[5] = {};
+            std::memcpy(name, &op.action, 4);
+            bool started = false;
+            for (const Start& s : obs.starts) started = started || (s.kind == Kind::Scheduler && s.routine == name);
+            bool listed = false;
+            for (const Pending& p : obs.pending) listed = listed || p.routine == name;
+            if (!started && !listed) obs.pending.push_back({op.owner, Kind::Scheduler, name});
+        }
+    } else {
+        actors_.clear();
+    }
+
+    if (event_) {
         obs.event = event_;
         const uint8_t mess = read<uint8_t>(a_.mess_open);
         if (read<uint8_t>(a_.query_open)) obs.dialog.state = DialogState::Choice;
@@ -97,6 +130,13 @@ Observation Game::observe() {
 
     if (trace_.is_open()) trace_frame(obs, ops);
     return obs;
+}
+
+std::optional<std::pair<int, int>> Game::choice_cursor() const {
+    if (!ready_ || !read<uint8_t>(a_.query_open)) return std::nullopt;
+    const uintptr_t w = read<uintptr_t>(a_.query_window);
+    if (!w) return std::nullopt;
+    return std::make_pair(int(read<uint32_t>(w + client::choice::kCursor)), int(read<uint32_t>(w + client::choice::kRows)));
 }
 
 bool Game::set_30fps(bool on) {
@@ -150,6 +190,42 @@ void Game::trace_frame(const Observation& obs, const std::vector<client::OpcodeR
         .field("cancel", int(read<uint8_t>(a_.event_cancel)))
         .field("event", int(read<uint16_t>(a_.event_id)))
         .field("zone", obs.zone);
+    // Every entity with an event VM block, and the event's owner: action and motion slots.
+    j.key("ents").begin_array();
+    for (uint32_t i = 0; i < 0x900; ++i) {
+        uintptr_t e = read<uintptr_t>(a_.actors + i * 4);
+        if (!e) continue;
+        const uint32_t sid = read<uint32_t>(e + client::entity::kServerId);
+        if (!read<uintptr_t>(e + client::entity::kEvent) && sid != read<uint32_t>(a_.event_actor)) continue;
+        char act[5] = {};
+        client::read_bytes(e + client::entity::kLastAction, act, 4);
+        j.begin_object().field("id", hex_id(sid)).field("act", std::string(act, strnlen(act, 4)));
+        const uintptr_t actor = read<uintptr_t>(e + client::entity::kActor);
+        const uintptr_t model = actor ? read<uintptr_t>(actor + client::actor::kModel) : 0;
+        j.key("slots").begin_array();
+        for (uint32_t base : {client::model::kMainSlots, client::model::kSubSlots}) {
+            for (uint32_t k = 0; k < 3 && model; ++k) {
+                uintptr_t q = read<uintptr_t>(model + base + k * client::model::kSlotStride + client::model::kSlotQueue);
+                j.begin_array();
+                for (int depth = 0; q && depth < 3; ++depth) {
+                    uint8_t raw[0x60] = {};
+                    if (!client::read_bytes(q, raw, sizeof raw)) break;
+                    float f[8];
+                    std::memcpy(f, raw + 0x10, sizeof f);
+                    uint32_t w[10];
+                    std::memcpy(w, raw + 0x34, sizeof w);
+                    j.begin_array().value(std::string(reinterpret_cast<char*>(raw + client::motion::kName), 4));
+                    for (float x : f) j.value(double(x));
+                    for (uint32_t x : w) j.value(int64_t(x));
+                    j.end_array();
+                    q = read<uintptr_t>(q + client::motion::kLayer);
+                }
+                j.end_array();
+            }
+        }
+        j.end_array().end_object();
+    }
+    j.end_array();
     j.key("ops").begin_array();
     for (const auto& op : ops) {
         j.begin_array().value(hex_id(op.owner)).value(int(op.opcode)).value(int(op.exec));

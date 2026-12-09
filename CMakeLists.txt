@@ -37,6 +37,7 @@ add_compile_options(/W3 /utf-8 -Wno-microsoft-include -Wno-nonportable-include-p
 
 # Code shared by both hosts that knows Windows, Direct3D 8 and the game client.
 add_library(bootleg_win STATIC
+  src/win/actors.cpp
   src/win/capture.cpp
   src/win/client.cpp
   src/win/encoder.cpp

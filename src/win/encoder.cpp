@@ -15,9 +15,10 @@ constexpr int kBuffers = 4;
 
 std::string quote(const std::string& s) { return "\"" + s + "\""; }
 
-std::string codec_args(const std::string& codec) {
-    if (codec == "x264") return "-c:v libx264rgb -qp 0 -preset ultrafast -g 1 -bf 0";
-    return "-c:v ffv1 -level 3 -g 1 -slices 16 -slicecrc 1";
+// Every frame a keyframe (spec, "Output").
+std::string codec_args(bool lossless) {
+    if (lossless) return "-c:v ffv1 -level 3 -g 1 -slices 16 -slicecrc 1";
+    return "-pix_fmt yuv444p -c:v libx264 -preset superfast -qp 6 -g 1 -bf 0";
 }
 
 } // namespace
@@ -39,7 +40,7 @@ bool Encoder::start(const Config& config, std::string& error) {
     const std::string dir = config.buffer_dir + "\\";
     std::string cmd = quote(config.ffmpeg) +
                       " -hide_banner -nostdin -loglevel warning -f matroska -i pipe:0 -map 0:v -fps_mode passthrough " +
-                      codec_args(config.codec) +
+                      codec_args(config.lossless) +
                       " -f segment -segment_time 1 -reset_timestamps 0 -segment_format matroska"
                       " -segment_list_type csv -segment_list " + quote(dir + "segments.csv") + " " +
                       quote(dir + "s%06d.mkv");

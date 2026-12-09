@@ -20,7 +20,7 @@ struct Settings {
     double grace = 10.0;
     std::string out_dir;     // where run directories go
     std::string ffmpeg;      // path to ffmpeg.exe
-    std::string codec = "ffv1"; // ffv1 | x264
+    bool lossless = false;   // video: near-lossless H.264 (default) or lossless FFV1
 };
 
 std::string mode_text(const Settings& s); // "gated", "hold 30", "manual"

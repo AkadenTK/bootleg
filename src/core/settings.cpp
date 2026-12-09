@@ -104,10 +104,11 @@ bool apply_setting(Settings& s, std::string_view key_in, std::string_view value_
     } else if (key == "ffmpeg") {
         if (value.empty()) return error = "ffmpeg needs the path to ffmpeg.exe", false;
         s.ffmpeg = std::string(value);
-    } else if (key == "codec") {
+    } else if (key == "video") {
         std::string v = lower(value);
-        if (v != "ffv1" && v != "x264") return error = "codec is ffv1 or x264", false;
-        s.codec = v;
+        if (v == "near" || v == "near-lossless") s.lossless = false;
+        else if (v == "lossless") s.lossless = true;
+        else return error = "video is near (near-lossless H.264) or lossless (FFV1)", false;
     } else {
         return error = "unknown setting '" + key + "'", false;
     }
@@ -126,7 +127,7 @@ std::string serialize(const Settings& s) {
        << "grace = " << seconds_text(s.grace) << "\n"
        << "out = " << s.out_dir << "\n"
        << "ffmpeg = " << s.ffmpeg << "\n"
-       << "codec = " << s.codec << "\n";
+       << "video = " << (s.lossless ? "lossless" : "near") << "\n";
     return os.str();
 }
 
@@ -180,7 +181,7 @@ bool parse_command(std::string_view line, Command& out, std::string& error) {
 
 std::string help_text() {
     return "arm | disarm | status | choose N | mode gated|hold N|manual | hold N | choices 2,1|none | "
-           "stamp on|off | pre S | post S | grace S | out DIR | ffmpeg PATH | codec ffv1|x264";
+           "stamp on|off | pre S | post S | grace S | out DIR | ffmpeg PATH | video near|lossless";
 }
 
 } // namespace bootleg

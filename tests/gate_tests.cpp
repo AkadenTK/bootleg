@@ -226,3 +226,17 @@ TEST(press_retried_when_ignored) {
     CHECK_EQ(s.presses.size(), size_t(2));
     CHECK_EQ(s.presses[1].first, 15 + 60);
 }
+
+TEST(gate_start_and_finish_same_frame) {
+    // A motion that started and finished within one update does not hold the gate.
+    Sim s;
+    s.run(0, 30, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        if (f == 2) {
+            o.starts.push_back(motion("wlk0", false, -1));
+            o.ends.push_back({0x010E7001, Kind::Motion, "wlk0", EndWhy::Finished});
+        }
+    });
+    CHECK_EQ(s.first_press(), 15);
+    CHECK(s.rows[3].gate->state == GateState::Open);
+}

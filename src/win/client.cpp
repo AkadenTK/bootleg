@@ -56,13 +56,11 @@ struct Find {
 } // namespace
 
 bool read_bytes(uintptr_t address, void* out, size_t size) {
+    // Hosts install vectored exception handlers that see a fault before any __try here would, so reads that may
+    // hit freed memory go through ReadProcessMemory, which fails instead of faulting.
     if (address < 0x10000) return false;
-    __try {
-        std::memcpy(out, reinterpret_cast<const void*>(address), size);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), out, size, &got) && got == size;
 }
 
 bool find(Addresses& a, std::string& missing) {
@@ -102,7 +100,7 @@ bool find(Addresses& a, std::string& missing) {
     // The wait-for-choice opcode: reads the choice window flag and object.
     if (uintptr_t p = one("choice window", "A0 ?? ?? ?? ?? 53 56 57 84 C0 8B F1 0F 84 ?? ?? ?? ?? 8B 0D ?? ?? ?? ??")) {
         a.query_open = u32_at(p + 0x01);
-        a.query_window = u32_at(p + 0x13);
+        a.query_window = u32_at(p + 0x14);
     }
     if (uintptr_t p = one("actor table", "25 FF FF 00 00 8B 04 85 ?? ?? ?? ?? 85 C0 74", false)) a.actors = u32_at(p + 0x08);
     if (uintptr_t p = one("zone", "8B 0D ?? ?? ?? ?? 85 C9 75 03 32 C0 C3 33 C0 66 8B 81 ?? ?? ?? ??")) {
@@ -110,6 +108,9 @@ bool find(Addresses& a, std::string& missing) {
         a.zone_offset = u32_at(p + 0x12);
     }
     a.dispatch = one("opcode dispatcher", "0F BF 44 24 04 3D DA 00 00 00 0F 87");
+    // The wait-for-action opcode reads its operands through the 4-byte operand reader: follow that call.
+    if (uintptr_t p = one("code reader", "8D 4C 24 10 50 51 6A 01 8B CE E8 ?? ?? ?? ?? 50 8B CE E8", false))
+        a.code = p + 0x0F + int32_t(u32_at(p + 0x0B));
     // The print-message opcode reads its message number through the operand reader: follow that call.
     if (uintptr_t p = one("operand reader", "6A 00 50 6A 00 6A 01 8B CE E8 ?? ?? ?? ?? 50 6A 01 E8"))
         a.operand = p + 0x0E + int32_t(u32_at(p + 0x0A));
@@ -124,6 +125,7 @@ using OperandFn = uint32_t(__fastcall*)(void* vm, void* unused, uint32_t offset)
 
 uintptr_t g_dispatch = 0;
 OperandFn g_operand = nullptr;
+OperandFn g_code = nullptr;
 uint8_t* g_stub = nullptr;
 uint8_t g_saved[5] = {};
 std::vector<OpcodeRecord> g_records; // touched only on the game thread
@@ -145,6 +147,8 @@ extern "C" void __cdecl on_opcode(void* vm, uint32_t arg) {
     r.owner = read<uint32_t>(r.vm + event_vm::kServerId);
     r.exec = read<uint16_t>(r.vm + event_vm::kExecPointer);
     if (int ofs = message_operand(r.opcode); ofs && g_operand) r.message = int32_t(g_operand(vm, nullptr, uint32_t(ofs)) & 0xFFFF);
+    // Load-and-start-action opcodes keep the action's 4cc at operand 11.
+    if ((r.opcode == 0x5B || r.opcode == 0x66) && g_code) r.action = g_code(vm, nullptr, 11);
     if (g_records.size() < 100000) g_records.push_back(r);
 }
 
@@ -189,6 +193,7 @@ bool install_opcode_hook(const Addresses& a, std::string& error) {
 
     g_dispatch = a.dispatch;
     g_operand = reinterpret_cast<OperandFn>(a.operand);
+    g_code = reinterpret_cast<OperandFn>(a.code);
     std::memcpy(g_saved, expected, 5);
     uint8_t jump[5] = {0xE9};
     put_rel32(jump + 1, a.dispatch + 1, uintptr_t(g_stub));
@@ -207,6 +212,36 @@ void remove_opcode_hook() {
     VirtualFree(g_stub, 0, MEM_RELEASE);
     g_stub = nullptr;
     g_records.clear();
+}
+
+namespace {
+
+// An object's first virtual function returns its class descriptor (mov eax, imm32; ret). A descriptor holds a
+// pointer to the class name at +0 and the parent class's descriptor at +8.
+uintptr_t class_descriptor(uintptr_t object) {
+    const uintptr_t vt = read<uintptr_t>(object);
+    uint8_t code[6];
+    if (!vt || !read_bytes(read<uintptr_t>(vt), code, 6) || code[0] != 0xB8 || code[5] != 0xC3) return 0;
+    uintptr_t desc;
+    std::memcpy(&desc, code + 1, 4);
+    return desc;
+}
+
+std::string descriptor_name(uintptr_t desc) {
+    char name[48] = {};
+    if (!desc || !read_bytes(read<uintptr_t>(desc), name, sizeof name - 1)) return {};
+    return name;
+}
+
+} // namespace
+
+std::string class_name(uintptr_t object) { return descriptor_name(class_descriptor(object)); }
+
+bool is_kind_of(uintptr_t object, const char* name) {
+    uintptr_t desc = class_descriptor(object);
+    for (int depth = 0; desc && depth < 16; ++depth, desc = read<uintptr_t>(desc + 8))
+        if (descriptor_name(desc) == name) return true;
+    return false;
 }
 
 std::vector<OpcodeRecord> take_opcodes() {

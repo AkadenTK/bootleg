@@ -30,7 +30,7 @@ public:
     struct Config {
         std::string ffmpeg;
         std::string buffer_dir;
-        std::string codec; // ffv1 | x264
+        bool lossless = false; // FFV1; otherwise near-lossless H.264
         int width = 0, height = 0;
     };
 

@@ -3,7 +3,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <memory>
 
 namespace bootleg {
 namespace {
@@ -283,15 +282,21 @@ bool remux(const std::vector<SegmentRef>& segments, int64_t first_frame, const s
     std::string head = mkv_header(track, clusters, duration);
     out.write(head.data(), std::streamsize(head.size()));
 
-    std::vector<std::unique_ptr<std::ifstream>> files;
-    for (const SegmentRef& seg : segments)
-        files.push_back(std::make_unique<std::ifstream>(utf8_path(seg.path), std::ios::binary));
+    // Frames come in segment order: keep only the current segment open (a run can span hundreds).
+    std::ifstream in;
+    size_t open_segment = SIZE_MAX;
     std::string buf;
     for (size_t i = 0; i < sources.size(); ++i) {
         const Source& s = sources[i];
         std::string prefix = mkv_frame_prefix(uint64_t(present_us[i]), s.frame.size);
         buf.resize(s.frame.size);
-        std::ifstream& in = *files[s.segment];
+        if (s.segment != open_segment) {
+            in.close();
+            in.clear();
+            in.open(utf8_path(segments[s.segment].path), std::ios::binary);
+            if (!in) return error = "can't open " + segments[s.segment].path, false;
+            open_segment = s.segment;
+        }
         in.seekg(std::streamoff(s.frame.offset));
         if (!in.read(buf.data(), std::streamsize(buf.size()))) return error = "short read in " + segments[s.segment].path, false;
         out.write(prefix.data(), std::streamsize(prefix.size()));

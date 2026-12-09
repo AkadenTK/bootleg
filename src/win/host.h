@@ -58,6 +58,7 @@ private:
     void load_settings();
     void save_settings();
     void measure_tick(int64_t now);
+    bool camera_moved();
 
     // RunSink
     void run_started(const std::string& name) override;
@@ -77,16 +78,21 @@ private:
     std::vector<std::unique_ptr<Encoder>> retired_; // disarmed, still exporting
     int64_t arm_us_ = 0;
     bool in_present_ = false;
+    D3DMATRIX last_view_{};
     std::string buffer_dir_;
 
     std::string run_dir_;
     std::ofstream timeline_;
 
-    // Input: the press the next update takes, and the one it took.
+    // Input: the key the next update reads as down, the press it makes (a confirm or an advance), the press the
+    // last update took, and the choice row the cursor goes to (from 0).
+    void plan_input(const FrameRecord& rec, const PressIntent& intent, bool in_event);
     std::mutex input_mu_;
+    std::optional<uint8_t> key_next_;
     std::optional<Press> press_next_;
     std::optional<Press> press_taken_;
-    int key_frames_ = 0; // frames the confirm key stays down
+    std::optional<int> choice_row_;
+    bool key_was_down_ = false;
 
     // `measure N`: present intervals for N seconds, armed or not.
     int64_t measure_until_ = 0;

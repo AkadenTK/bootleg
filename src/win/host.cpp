@@ -1,6 +1,7 @@
 #include "win/host.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <sstream>
@@ -11,7 +12,10 @@
 namespace bootleg::win {
 namespace {
 
+// DirectInput key codes: the only keys bootleg ever presses (spec, "Limits").
 constexpr uint8_t kDikReturn = 0x1C;
+constexpr uint8_t kDikUp = 0xC8;
+constexpr uint8_t kDikDown = 0xD0;
 
 struct RunMeta {
     std::string impl;
@@ -44,7 +48,7 @@ std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::stri
         .field("pre", st.pre)
         .field("post", st.post)
         .field("grace", st.grace)
-        .field("codec", st.codec);
+        .field("video", st.lossless ? "lossless" : "near-lossless");
     j.key("choices").begin_array();
     for (int c : st.choices) j.value(c);
     j.end_array().end_object();
@@ -122,6 +126,18 @@ void Bootleg::command(const std::string& line) {
             return;
         }
         for (const std::string& l : game_.debug_lines()) host_.print(l);
+        D3DMATRIX v{};
+        device_->GetTransform(D3DTS_VIEW, &v);
+        char buf[160];
+        std::snprintf(buf, sizeof buf, "view %.3f %.3f %.3f | %.3f %.3f %.3f | %.2f %.2f %.2f", v._11, v._12, v._13, v._21,
+                      v._22, v._23, v._41, v._42, v._43);
+        host_.print(buf);
+        auto cursor = game_.choice_cursor();
+        std::lock_guard<std::mutex> lock(input_mu_);
+        host_.print("input: choice row " + (choice_row_ ? std::to_string(*choice_row_) : "-") + ", cursor " +
+                    (cursor ? std::to_string(cursor->first) + "/" + std::to_string(cursor->second) : "-") +
+                    ", key " + (key_next_ ? std::to_string(*key_next_) : "-") + ", answers " +
+                    std::to_string(session_.advance().answers().size()) + (session_.advance().waiting() ? ", waiting" : ""));
         return;
     }
 
@@ -187,7 +203,7 @@ void Bootleg::arm() {
     }
     buffer_dir_ = s.out_dir + "\\.buffer_" + local_stamp();
     encoder_ = std::make_unique<Encoder>();
-    Encoder::Config cfg{s.ffmpeg, buffer_dir_, s.codec, capture_.width(), capture_.height()};
+    Encoder::Config cfg{s.ffmpeg, buffer_dir_, s.lossless, capture_.width(), capture_.height()};
     if (!encoder_->start(cfg, error)) {
         encoder_.reset();
         capture_.release();
@@ -197,6 +213,7 @@ void Bootleg::arm() {
     if (!game_.set_30fps(true)) host_.print("warning: could not set the client to 30 fps");
     {
         std::lock_guard<std::mutex> lock(input_mu_);
+        key_next_.reset();
         press_next_.reset();
         press_taken_.reset();
     }
@@ -218,6 +235,7 @@ void Bootleg::disarm() {
     game_.set_30fps(false);
     {
         std::lock_guard<std::mutex> lock(input_mu_);
+        key_next_.reset();
         press_next_.reset();
     }
     host_.print("disarmed");
@@ -239,6 +257,7 @@ void Bootleg::present() {
         press_taken_.reset();
     }
     const bool in_event = obs.event.has_value();
+    obs.camera_moving = in_event && camera_moved();
     FrameOutput out = session_.frame(std::move(obs), now - arm_us_, delivered, local_stamp());
     const FrameRecord& rec = *out.rec;
 
@@ -249,12 +268,20 @@ void Bootleg::present() {
     for (int64_t f : capture_.take_failed()) session_.mark_wrong(f, "read back failed (black frame)");
     encoder_->keep_from(session_.recorder().oldest_needed_frame());
 
-    {
-        // Input only while an event runs (spec, "Limits").
-        std::lock_guard<std::mutex> lock(input_mu_);
-        press_next_ = in_event ? out.intent.press_next : std::nullopt;
-    }
+    plan_input(rec, out.intent, in_event);
     for (const std::string& m : encoder_->take_messages()) host_.print(m);
+}
+
+bool Bootleg::camera_moved() {
+    // The view transform the game last set is its camera; a change between frames is camera movement.
+    D3DMATRIX v{};
+    if (FAILED(device_->GetTransform(D3DTS_VIEW, &v))) return false;
+    bool moved = false;
+    const float* a = &v._11;
+    const float* b = &last_view_._11;
+    for (int i = 0; i < 16; ++i) moved = moved || std::fabs(a[i] - b[i]) > 1e-4f;
+    last_view_ = v;
+    return moved;
 }
 
 void Bootleg::begin_scene() {
@@ -262,11 +289,41 @@ void Bootleg::begin_scene() {
     capture_.collect(*encoder_);
 }
 
+void Bootleg::plan_input(const FrameRecord& rec, const PressIntent& intent, bool in_event) {
+    std::optional<uint8_t> key;
+    std::optional<Press> press;
+    const bool choice_open = rec.obs.dialog.state == DialogState::Choice;
+    if (!choice_open) choice_row_.reset();
+    if (intent.prepare_choice) choice_row_ = *intent.prepare_choice - 1;
+
+    // Input only while an event runs (spec, "Limits"), and never a key down on two frames in a row: the game
+    // reacts to a key going down.
+    if (in_event && !key_was_down_) {
+        std::optional<std::pair<int, int>> cursor = choice_open ? game_.choice_cursor() : std::nullopt;
+        if (cursor && choice_row_) *choice_row_ = std::clamp(*choice_row_, 0, std::max(cursor->second - 1, 0));
+        if (cursor && choice_row_ && cursor->first != *choice_row_) {
+            key = *choice_row_ > cursor->first ? kDikDown : kDikUp; // a cursor move, not a press
+        } else if (intent.press_next) {
+            const bool choice = intent.press_next->kind == PressKind::Choice;
+            if (!choice || (cursor && choice_row_ && cursor->first == *choice_row_)) {
+                key = kDikReturn;
+                press = intent.press_next;
+            }
+            // Otherwise the confirm waits for the cursor; the press logic asks again next frame.
+        }
+    }
+    key_was_down_ = key.has_value();
+    std::lock_guard<std::mutex> lock(input_mu_);
+    key_next_ = key;
+    press_next_ = press;
+}
+
 void Bootleg::keyboard_state(uint8_t* keys, uint32_t size) {
     std::lock_guard<std::mutex> lock(input_mu_);
-    if (!press_next_ || size <= kDikReturn) return;
-    keys[kDikReturn] = 0x80;
-    press_taken_ = press_next_;
+    if (!key_next_ || size <= *key_next_) return;
+    keys[*key_next_] = 0x80;
+    if (press_next_) press_taken_ = press_next_;
+    key_next_.reset();
     press_next_.reset();
 }
 

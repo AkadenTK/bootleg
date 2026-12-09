@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/frame.h"
+#include "win/actors.h"
 #include "win/client.h"
 
 namespace bootleg::win {
@@ -29,6 +30,9 @@ public:
     // The update that just ran, called once per frame before Present.
     Observation observe();
 
+    // The open choice window's cursor row and number of rows as shown (from 0), if one is open.
+    std::optional<std::pair<int, int>> choice_cursor() const;
+
     // Sets the client's frame rate divisor to 2 (30 fps), or puts back what it was.
     bool set_30fps(bool on);
 
@@ -39,6 +43,8 @@ public:
 private:
     uintptr_t timing() const;
     std::string entity_name(uint32_t server_id) const;
+    // The entity objects of the running event's actors: the entities it runs scripts on, its owner, the player.
+    std::vector<uintptr_t> event_actors(uint32_t owner) const;
     void trace_frame(const Observation& obs, const std::vector<client::OpcodeRecord>& ops);
 
     client::Addresses a_;
@@ -51,6 +57,7 @@ private:
     bool skip_running_ = false;
     int64_t message_ = -1;
     std::optional<uint32_t> saved_divisor_;
+    ActorTracker actors_;
 
     std::ofstream trace_;
     uint32_t last_updates_ = 0;

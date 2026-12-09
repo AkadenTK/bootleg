@@ -13,7 +13,43 @@ constexpr uint32_t kServerId = 0x78;
 constexpr uint32_t kName = 0x7C; // 28 bytes
 constexpr uint32_t kActor = 0xA0;
 constexpr uint32_t kEvent = 0xD4; // the entity's event VM block, or 0
+constexpr uint32_t kLastAction = 0x1EC; // 4cc of the action (scheduler) last started on it
+constexpr uint32_t kPosition = 0x04;    // floats: x, z, y, w, roll, yaw, pitch
+constexpr int kYawIndex = 5;
+constexpr uint32_t kSpawnFlags = 0x1D0;
+constexpr uint32_t kLocalPlayer = 0x0D; // spawn flags of the local player
 } // namespace entity
+
+namespace actor {
+constexpr uint32_t kModel = 0x6B8;   // the skeleton actor's model
+constexpr uint32_t kTasks = 0x68;    // list of tasks running on the actor
+constexpr uint32_t kTaskNext = 0x2C; // next node in that list
+constexpr uint32_t kTaskNode = 0x34; // where the list node sits inside its task object
+constexpr const char* kSchedulerClass = "CMoSchedularTask";
+} // namespace actor
+
+namespace model {
+// Motion slots: one per skeleton part, 0x14 apart; each holds its current motion queue entry at +8.
+constexpr uint32_t kMainSlots = 0x20;
+constexpr uint32_t kSubSlots = 0x300;
+constexpr uint32_t kSlotStride = 0x14;
+constexpr uint32_t kSlotQueue = 0x08;
+} // namespace model
+
+namespace motion {
+constexpr uint32_t kLayer = 0x08; // the next motion layered on the same part (blinks, mouth)
+constexpr uint32_t kName = 0x30;  // 4 characters
+constexpr uint32_t kTime = 0x24;  // float frame position
+constexpr uint32_t kSpeed = 0x28; // float
+constexpr uint32_t kMode = 0x2C;  // u32: 0 looping, 1 playing once, kFinished when a played-once motion ended
+constexpr uint32_t kLooping = 0;
+constexpr uint32_t kFinished = 0xFFFFFFFF;
+} // namespace motion
+
+namespace choice {
+constexpr uint32_t kRows = 0x24;   // rows shown
+constexpr uint32_t kCursor = 0x30; // cursor row, from 0, counting shown rows
+} // namespace choice
 
 namespace event_vm {
 constexpr uint32_t kServerId = 0x04;
@@ -42,6 +78,7 @@ struct Addresses {
     uint32_t zone_offset = 0;   // u16 zone id inside it
     uintptr_t dispatch = 0;     // the event VM's opcode dispatcher (hooked)
     uintptr_t operand = 0;      // reads an opcode operand, resolving work variables
+    uintptr_t code = 0;         // reads a 4-byte opcode operand
 };
 
 // Finds every address. On failure `missing` names what wasn't found.
@@ -54,7 +91,13 @@ struct OpcodeRecord {
     uint16_t opcode = 0;
     uint16_t exec = 0;     // execution pointer
     int32_t message = -1;  // for opcodes that print a message: its number
+    uint32_t action = 0;   // for opcodes that load and start an action: its 4cc
 };
+
+// The class name the client gives an object, or "" when it has none.
+std::string class_name(uintptr_t object);
+// Whether the object's class is `name` or derives from it.
+bool is_kind_of(uintptr_t object, const char* name);
 
 // Watches the event VM's opcode dispatcher. Records accumulate until take().
 bool install_opcode_hook(const Addresses& a, std::string& error);
