@@ -1,0 +1,331 @@
+#include "win/host.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <sstream>
+
+#include "core/json.h"
+#include "win/util.h"
+
+namespace bootleg::win {
+namespace {
+
+constexpr uint8_t kDikReturn = 0x1C;
+
+struct RunMeta {
+    std::string impl;
+    Settings settings;
+    int width = 0, height = 0;
+    std::string audio = "none";
+};
+
+std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::string& video_error) {
+    Json j;
+    j.begin_object()
+        .field("impl", m.impl)
+        .field("spec", 0)
+        .field("width", m.width)
+        .field("height", m.height)
+        .field("first_frame", s.first_frame)
+        .field("frame_count", int64_t(s.present_us.size()));
+    j.key("events").begin_array();
+    for (const EventSpan& e : s.events) {
+        j.begin_object().field("id", e.id).field("actor", hex_id(e.actor)).field("begin_frame", e.begin_frame);
+        if (e.end_frame) j.field("end_frame", *e.end_frame).field("why", to_string(*e.why));
+        j.end_object();
+    }
+    j.end_array();
+    const Settings& st = m.settings;
+    j.key("settings").begin_object()
+        .field("mode", mode_text(st))
+        .field("hold", st.hold)
+        .field("stamp", st.stamp)
+        .field("pre", st.pre)
+        .field("post", st.post)
+        .field("grace", st.grace)
+        .field("codec", st.codec);
+    j.key("choices").begin_array();
+    for (int c : st.choices) j.value(c);
+    j.end_array().end_object();
+    j.field("audio", m.audio);
+    j.key("audio_offset_ms").null();
+    j.key("late_frames").begin_array();
+    for (int64_t f : s.late_frames) j.value(f);
+    j.end_array();
+    j.key("wrong_frames").begin_array();
+    for (const auto& [f, why] : s.wrong_frames) j.begin_object().field("frame", f).field("why", why).end_object();
+    j.end_array();
+    j.field("disarmed", s.disarmed);
+    if (video_error.empty()) j.field("video", "video.mkv");
+    else j.field("video_error", video_error);
+    j.end_object();
+    return j.take();
+}
+
+void write_file(const std::string& path, const std::string& text) {
+    std::ofstream out(std::filesystem::path(widen(path)), std::ios::binary | std::ios::trunc);
+    out << text << "\n";
+}
+
+} // namespace
+
+Bootleg::Bootleg(HostApi& host, IDirect3DDevice8* device, std::string impl)
+    : host_(host), device_(device), impl_(std::move(impl)), session_(*this, impl_) {
+    load_settings();
+    std::string error;
+    if (!game_.init(error)) host_.print("game client not recognised: " + error);
+}
+
+Bootleg::~Bootleg() {
+    disarm();
+    retired_.clear(); // waits for exports to finish
+}
+
+void Bootleg::load_settings() {
+    std::ifstream in(std::filesystem::path(widen(host_.config_dir() + "\\bootleg.txt")), std::ios::binary);
+    if (in) {
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<std::string> problems;
+        session_.settings() = parse_settings(text, problems);
+        for (const std::string& p : problems) host_.print("bootleg.txt " + p);
+    }
+    if (session_.settings().out_dir.empty()) session_.settings().out_dir = host_.config_dir() + "\\runs";
+}
+
+void Bootleg::save_settings() {
+    make_dirs(host_.config_dir());
+    std::ofstream out(std::filesystem::path(widen(host_.config_dir() + "\\bootleg.txt")), std::ios::binary | std::ios::trunc);
+    out << serialize(session_.settings());
+}
+
+void Bootleg::command(const std::string& line) {
+    std::istringstream words(line);
+    std::string verb;
+    words >> verb;
+    if (verb == "measure") {
+        double seconds = 10;
+        words >> seconds;
+        measure_until_ = now_us() + int64_t(seconds * 1e6);
+        intervals_.clear();
+        host_.print("measuring present intervals for " + std::to_string(int(seconds)) + " s");
+        return;
+    }
+    if (verb == "debug") {
+        std::string sub, path;
+        words >> sub;
+        if (sub == "trace") {
+            std::getline(words >> std::ws, path);
+            if (path.empty()) path = host_.config_dir() + "\\trace_" + local_stamp() + ".jsonl";
+            make_dirs(host_.config_dir());
+            host_.print(game_.trace(path) ? "trace: " + path : "can't write " + path);
+            return;
+        }
+        for (const std::string& l : game_.debug_lines()) host_.print(l);
+        return;
+    }
+
+    Command c;
+    std::string error;
+    if (!parse_command(line, c, error)) {
+        host_.print(error + ". Commands: " + help_text());
+        return;
+    }
+    if (std::holds_alternative<cmd::Arm>(c)) arm();
+    else if (std::holds_alternative<cmd::Disarm>(c)) disarm();
+    else if (std::holds_alternative<cmd::Status>(c)) status();
+    else if (std::holds_alternative<cmd::Help>(c)) host_.print(help_text());
+    else if (auto* ch = std::get_if<cmd::Choose>(&c)) {
+        session_.advance().choose(ch->value);
+        host_.print("choose " + std::to_string(ch->value) + (session_.advance().waiting() ? "" : " (queued as the next answer)"));
+    } else if (auto* set = std::get_if<cmd::Set>(&c)) {
+        if (!apply_setting(session_.settings(), set->key, set->value, error)) {
+            host_.print(error);
+            return;
+        }
+        if (set->key == "choices") session_.advance().set_answers(session_.settings().choices);
+        save_settings();
+        host_.print(set->key + " = " + (set->key == "mode" ? mode_text(session_.settings()) : set->value));
+    }
+}
+
+void Bootleg::status() {
+    const Settings& s = session_.settings();
+    std::ostringstream os;
+    os << (session_.armed() ? "armed" : "disarmed") << ", mode " << mode_text(s) << ", hold " << s.hold
+       << ", stamp " << (s.stamp ? "on" : "off");
+    if (session_.armed()) {
+        os << ", frame " << session_.frames() << ", " << (session_.recorder().in_run() ? "run in progress" : "no run");
+        if (session_.recorder().in_run()) os << " (" << session_.recorder().run_frames() << " frames)";
+    }
+    if (auto e = session_.recorder().last_event()) os << ", last event " << *e;
+    host_.print(os.str());
+    if (encoder_) {
+        Encoder::Stats es = encoder_->stats();
+        const Capture::Stats& cs = capture_.stats();
+        std::ostringstream os2;
+        os2 << "encoder: " << es.submitted << " frames in, " << es.segment_frames << " encoded, " << es.stalls
+            << " stalls (" << es.stall_us / 1000 << " ms)" << (es.failed ? ", FAILED" : "") << "; readback avg "
+            << (cs.frames ? cs.total_us / cs.frames : 0) << " us (copy " << (cs.frames ? cs.copy_us / cs.frames : 0)
+            << ", download " << (cs.frames ? cs.download_us / cs.frames : 0) << ", to encoder "
+             << (cs.frames ? cs.submit_us / cs.frames : 0) << " incl. lock " << (cs.frames ? cs.lock_us / cs.frames : 0)
+            << "), max " << cs.max_us << " us";
+        host_.print(os2.str());
+    }
+    host_.print("out " + s.out_dir + ", ffmpeg " + (s.ffmpeg.empty() ? "(not set)" : s.ffmpeg));
+}
+
+void Bootleg::arm() {
+    if (session_.armed()) return host_.print("already armed");
+    Settings& s = session_.settings();
+    std::string error;
+    if (!make_dirs(s.out_dir)) return host_.print("can't create the output directory " + s.out_dir);
+    if (!capture_.begin(device_, error)) return host_.print("can't capture: " + error);
+    if (s.stamp && !stamp_.init(device_, capture_.height(), error)) {
+        capture_.release();
+        return host_.print("can't draw the stamp: " + error);
+    }
+    buffer_dir_ = s.out_dir + "\\.buffer_" + local_stamp();
+    encoder_ = std::make_unique<Encoder>();
+    Encoder::Config cfg{s.ffmpeg, buffer_dir_, s.codec, capture_.width(), capture_.height()};
+    if (!encoder_->start(cfg, error)) {
+        encoder_.reset();
+        capture_.release();
+        stamp_.release();
+        return host_.print("can't start the encoder: " + error);
+    }
+    if (!game_.set_30fps(true)) host_.print("warning: could not set the client to 30 fps");
+    {
+        std::lock_guard<std::mutex> lock(input_mu_);
+        press_next_.reset();
+        press_taken_.reset();
+    }
+    session_.arm(capture_.width(), capture_.height());
+    arm_us_ = now_us();
+    host_.print("armed: " + std::to_string(capture_.width()) + "x" + std::to_string(capture_.height()) + ", " +
+                mode_text(s) + ", runs go to " + s.out_dir);
+    host_.log("armed, buffer " + buffer_dir_);
+}
+
+void Bootleg::disarm() {
+    if (!session_.armed()) return;
+    capture_.drain(*encoder_);
+    session_.disarm(); // finishes a run in progress and queues its export
+    encoder_->finish_input();
+    retired_.push_back(std::move(encoder_));
+    capture_.release();
+    stamp_.release();
+    game_.set_30fps(false);
+    {
+        std::lock_guard<std::mutex> lock(input_mu_);
+        press_next_.reset();
+    }
+    host_.print("disarmed");
+}
+
+void Bootleg::present() {
+    const int64_t now = now_us();
+    measure_tick(now);
+    for (auto& e : retired_)
+        for (const std::string& m : e->take_messages()) host_.print(m);
+    // Observe every frame, armed or not, so an event that starts while arming is followed from its start.
+    Observation obs = game_.observe();
+    if (!session_.armed()) return;
+
+    std::optional<Press> delivered;
+    {
+        std::lock_guard<std::mutex> lock(input_mu_);
+        delivered = std::move(press_taken_);
+        press_taken_.reset();
+    }
+    const bool in_event = obs.event.has_value();
+    FrameOutput out = session_.frame(std::move(obs), now - arm_us_, delivered, local_stamp());
+    const FrameRecord& rec = *out.rec;
+
+    in_present_ = true;
+    if (!rec.stamp.empty() && stamp_.ready()) stamp_.draw(rec.stamp);
+    capture_.grab(*encoder_, rec.frame, rec.present_us);
+    in_present_ = false;
+    for (int64_t f : capture_.take_failed()) session_.mark_wrong(f, "read back failed (black frame)");
+    encoder_->keep_from(session_.recorder().oldest_needed_frame());
+
+    {
+        // Input only while an event runs (spec, "Limits").
+        std::lock_guard<std::mutex> lock(input_mu_);
+        press_next_ = in_event ? out.intent.press_next : std::nullopt;
+    }
+    for (const std::string& m : encoder_->take_messages()) host_.print(m);
+}
+
+void Bootleg::begin_scene() {
+    if (!session_.armed() || in_present_) return;
+    capture_.collect(*encoder_);
+}
+
+void Bootleg::keyboard_state(uint8_t* keys, uint32_t size) {
+    std::lock_guard<std::mutex> lock(input_mu_);
+    if (!press_next_ || size <= kDikReturn) return;
+    keys[kDikReturn] = 0x80;
+    press_taken_ = press_next_;
+    press_next_.reset();
+}
+
+void Bootleg::packet(bool incoming, uint16_t id, const uint8_t* data, uint32_t size) {
+    game_.packet(incoming, id, data, size);
+}
+
+void Bootleg::measure_tick(int64_t now) {
+    if (measure_until_ == 0) return;
+    if (last_present_) intervals_.push_back(now - last_present_);
+    last_present_ = now;
+    if (now < measure_until_) return;
+    measure_until_ = 0;
+    last_present_ = 0;
+    if (intervals_.empty()) return;
+    std::vector<int64_t> v = intervals_;
+    std::sort(v.begin(), v.end());
+    int64_t sum = 0, late = 0;
+    for (int64_t x : v) {
+        sum += x;
+        if (x > 50000) ++late;
+    }
+    std::ostringstream os;
+    os << "present intervals (" << (session_.armed() ? "armed" : "not armed") << "): " << v.size() << " frames, mean "
+       << sum / int64_t(v.size()) << " us, median " << v[v.size() / 2] << ", p95 " << v[v.size() * 95 / 100] << ", max "
+       << v.back() << ", over 50 ms " << late;
+    host_.print(os.str());
+    const std::string path = host_.config_dir() + "\\measure_" + local_stamp() + ".txt";
+    std::ostringstream all;
+    all << "# " << os.str() << "\n";
+    for (int64_t x : intervals_) all << x << "\n";
+    make_dirs(host_.config_dir());
+    write_file(path, all.str());
+    host_.print("intervals written to " + path);
+}
+
+void Bootleg::run_started(const std::string& name) {
+    run_dir_ = session_.settings().out_dir + "\\" + name;
+    make_dirs(run_dir_);
+    timeline_.open(std::filesystem::path(widen(run_dir_ + "\\timeline.jsonl")), std::ios::binary | std::ios::trunc);
+    host_.print("run " + name + " started");
+}
+
+void Bootleg::timeline_line(const std::string& line) { timeline_ << line << '\n'; }
+
+void Bootleg::run_finished(const RunSummary& summary) {
+    timeline_.close();
+    RunMeta meta{impl_, session_.settings(), capture_.width(), capture_.height(), "none"};
+    const std::string dir = run_dir_;
+    host_.print("run " + summary.name + " ended: " + std::to_string(summary.present_us.size()) + " frames; writing video");
+
+    ExportJob job;
+    job.video_path = dir + "\\video.mkv";
+    job.first_frame = summary.first_frame;
+    job.present_us = summary.present_us;
+    job.finished = [meta, summary, dir](const std::string& error) {
+        write_file(dir + "\\run.json", make_run_json(meta, summary, error));
+    };
+    encoder_->export_run(std::move(job));
+}
+
+} // namespace bootleg::win

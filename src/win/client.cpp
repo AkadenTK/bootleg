@@ -1,0 +1,218 @@
+#include "win/client.h"
+
+#include <windows.h>
+
+#include <cstring>
+
+namespace bootleg::win::client {
+namespace {
+
+// A byte signature: two hex digits per byte, `??` for any byte.
+struct Signature {
+    std::vector<int> bytes;
+    explicit Signature(const char* text) {
+        for (const char* p = text; *p;) {
+            if (*p == ' ') { ++p; continue; }
+            if (p[0] == '?') bytes.push_back(-1);
+            else bytes.push_back(int(strtoul(std::string(p, 2).c_str(), nullptr, 16)));
+            p += 2;
+        }
+    }
+};
+
+// Every match of `sig` in the module's code.
+std::vector<uintptr_t> scan(uintptr_t base, size_t size, const char* text) {
+    Signature sig(text);
+    std::vector<uintptr_t> hits;
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(base);
+    const size_t n = sig.bytes.size();
+    for (size_t i = 0; i + n <= size; ++i) {
+        size_t k = 0;
+        while (k < n && (sig.bytes[k] < 0 || p[i + k] == sig.bytes[k])) ++k;
+        if (k == n) hits.push_back(base + i);
+    }
+    return hits;
+}
+
+uint32_t u32_at(uintptr_t a) { return *reinterpret_cast<const uint32_t*>(a); }
+
+// The client code section: the module's first section.
+bool code_range(uintptr_t module, uintptr_t& start, size_t& size) {
+    auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(module);
+    auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(module + dos->e_lfanew);
+    const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+    start = module + sec->VirtualAddress;
+    size = sec->Misc.VirtualSize;
+    return size > 0;
+}
+
+// Every signature below was written for bootleg from the client's own code; INTERNALS.md lists what each finds.
+struct Find {
+    const char* name;
+    const char* sig;
+    bool unique;
+};
+
+} // namespace
+
+bool read_bytes(uintptr_t address, void* out, size_t size) {
+    if (address < 0x10000) return false;
+    __try {
+        std::memcpy(out, reinterpret_cast<const void*>(address), size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool find(Addresses& a, std::string& missing) {
+    HMODULE mod = GetModuleHandleA("FFXiMain.dll");
+    if (!mod) return missing = "FFXiMain.dll", false;
+    a.module = uintptr_t(mod);
+    uintptr_t code;
+    size_t size;
+    if (!code_range(a.module, code, size)) return missing = "code section", false;
+
+    auto one = [&](const char* name, const char* sig, bool must_be_unique = true) -> uintptr_t {
+        std::vector<uintptr_t> hits = scan(code, size, sig);
+        if (hits.empty() || (must_be_unique && hits.size() != 1)) {
+            missing += (missing.empty() ? "" : ", ") + std::string(name);
+            return 0;
+        }
+        return hits.front();
+    };
+
+    // Sets the frame rate divisor: loads the timing object pointer.
+    if (uintptr_t p = one("timing", "8B 44 24 04 8B 0D ?? ?? ?? ?? 81 EC 00 01 00 00 3B C1 74 21 8B 0D"))
+        a.timing = u32_at(p + 0x16);
+    // The event start packet handler stores the event's zone, id and owner.
+    if (uintptr_t p = one("event globals", "66 8B 46 0A 83 C4 14 66 A3 ?? ?? ?? ?? 66 8B 4E 0C 66 89 0D ?? ?? ?? ?? "
+                                           "8B 56 04 89 15 ?? ?? ?? ?? 66 8B 46 08 66 A3")) {
+        a.event_zone = u32_at(p + 0x09);
+        a.event_id = u32_at(p + 0x14);
+        a.event_actor = u32_at(p + 0x1D);
+    }
+    if (uintptr_t p = one("event active", "8B 74 24 14 C6 05 ?? ?? ?? ?? 01 83 C4 04")) a.event_active = u32_at(p + 0x06);
+    // The wait-for-message opcode: reads the message state, and on a cancel sets the cancel flags.
+    if (uintptr_t p = one("message state", "0F BE 05 ?? ?? ?? ?? 56 83 E8 00 8B F1 74 ?? 48 74 ?? 48 0F 85 ?? ?? ?? ?? "
+                                           "B0 01 A2 ?? ?? ?? ?? A2 ?? ?? ?? ?? A2 ?? ?? ?? ??")) {
+        a.mess_open = u32_at(p + 0x03);
+        a.event_cancel = u32_at(p + 0x26);
+    }
+    // The wait-for-choice opcode: reads the choice window flag and object.
+    if (uintptr_t p = one("choice window", "A0 ?? ?? ?? ?? 53 56 57 84 C0 8B F1 0F 84 ?? ?? ?? ?? 8B 0D ?? ?? ?? ??")) {
+        a.query_open = u32_at(p + 0x01);
+        a.query_window = u32_at(p + 0x13);
+    }
+    if (uintptr_t p = one("actor table", "25 FF FF 00 00 8B 04 85 ?? ?? ?? ?? 85 C0 74", false)) a.actors = u32_at(p + 0x08);
+    if (uintptr_t p = one("zone", "8B 0D ?? ?? ?? ?? 85 C9 75 03 32 C0 C3 33 C0 66 8B 81 ?? ?? ?? ??")) {
+        a.zone_obj = u32_at(p + 0x02);
+        a.zone_offset = u32_at(p + 0x12);
+    }
+    a.dispatch = one("opcode dispatcher", "0F BF 44 24 04 3D DA 00 00 00 0F 87");
+    // The print-message opcode reads its message number through the operand reader: follow that call.
+    if (uintptr_t p = one("operand reader", "6A 00 50 6A 00 6A 01 8B CE E8 ?? ?? ?? ?? 50 6A 01 E8"))
+        a.operand = p + 0x0E + int32_t(u32_at(p + 0x0A));
+    return missing.empty();
+}
+
+// ---- opcode hook ----
+
+namespace {
+
+using OperandFn = uint32_t(__fastcall*)(void* vm, void* unused, uint32_t offset);
+
+uintptr_t g_dispatch = 0;
+OperandFn g_operand = nullptr;
+uint8_t* g_stub = nullptr;
+uint8_t g_saved[5] = {};
+std::vector<OpcodeRecord> g_records; // touched only on the game thread
+
+// Where each message-printing opcode keeps its message number.
+int message_operand(uint16_t opcode) {
+    switch (opcode) {
+    case 0x1D: case 0x48: return 1;
+    case 0x2B: case 0x49: return 5;
+    case 0xB0: return 10;
+    default: return 0;
+    }
+}
+
+extern "C" void __cdecl on_opcode(void* vm, uint32_t arg) {
+    OpcodeRecord r;
+    r.vm = uintptr_t(vm);
+    r.opcode = uint16_t(arg);
+    r.owner = read<uint32_t>(r.vm + event_vm::kServerId);
+    r.exec = read<uint16_t>(r.vm + event_vm::kExecPointer);
+    if (int ofs = message_operand(r.opcode); ofs && g_operand) r.message = int32_t(g_operand(vm, nullptr, uint32_t(ofs)) & 0xFFFF);
+    if (g_records.size() < 100000) g_records.push_back(r);
+}
+
+bool write_code(uintptr_t at, const void* bytes, size_t n) {
+    DWORD old;
+    if (!VirtualProtect(reinterpret_cast<void*>(at), n, PAGE_EXECUTE_READWRITE, &old)) return false;
+    std::memcpy(reinterpret_cast<void*>(at), bytes, n);
+    VirtualProtect(reinterpret_cast<void*>(at), n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), n);
+    return true;
+}
+
+// Writes the rel32 of a jump or call whose 4-byte field is at `field` when it executes from `field_address`.
+void put_rel32(uint8_t* field, uintptr_t field_address, uintptr_t target) {
+    int32_t rel = int32_t(target - (field_address + 4));
+    std::memcpy(field, &rel, 4);
+}
+void put_rel32(uint8_t* field, uintptr_t target) { put_rel32(field, uintptr_t(field), target); }
+
+} // namespace
+
+bool install_opcode_hook(const Addresses& a, std::string& error) {
+    if (g_stub) return true;
+    static const uint8_t expected[5] = {0x0F, 0xBF, 0x44, 0x24, 0x04}; // movsx eax, word ptr [esp+4]
+    if (!a.dispatch || std::memcmp(reinterpret_cast<void*>(a.dispatch), expected, 5) != 0)
+        return error = "the opcode dispatcher is not what bootleg expects (already hooked?)", false;
+
+    g_stub = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    if (!g_stub) return error = "VirtualAlloc failed", false;
+    uint8_t* s = g_stub;
+    *s++ = 0x60;                                     // pushad
+    *s++ = 0x9C;                                     // pushfd
+    *s++ = 0x8B; *s++ = 0x44; *s++ = 0x24; *s++ = 0x28; // mov eax, [esp+0x28]: the opcode argument
+    *s++ = 0x50;                                     // push eax
+    *s++ = 0x51;                                     // push ecx: the event VM block
+    *s++ = 0xE8; put_rel32(s, uintptr_t(&on_opcode)); s += 4;
+    *s++ = 0x83; *s++ = 0xC4; *s++ = 0x08;           // add esp, 8
+    *s++ = 0x9D;                                     // popfd
+    *s++ = 0x61;                                     // popad
+    std::memcpy(s, expected, 5); s += 5;             // the instruction the jump replaced
+    *s++ = 0xE9; put_rel32(s, a.dispatch + 5); s += 4;
+
+    g_dispatch = a.dispatch;
+    g_operand = reinterpret_cast<OperandFn>(a.operand);
+    std::memcpy(g_saved, expected, 5);
+    uint8_t jump[5] = {0xE9};
+    put_rel32(jump + 1, a.dispatch + 1, uintptr_t(g_stub));
+    if (!write_code(a.dispatch, jump, 5)) {
+        VirtualFree(g_stub, 0, MEM_RELEASE);
+        g_stub = nullptr;
+        return error = "can't patch the opcode dispatcher", false;
+    }
+    return true;
+}
+
+void remove_opcode_hook() {
+    if (!g_stub) return;
+    write_code(g_dispatch, g_saved, 5);
+    // The game thread calls this, so nothing is inside the stub now.
+    VirtualFree(g_stub, 0, MEM_RELEASE);
+    g_stub = nullptr;
+    g_records.clear();
+}
+
+std::vector<OpcodeRecord> take_opcodes() {
+    std::vector<OpcodeRecord> out;
+    out.swap(g_records);
+    return out;
+}
+
+} // namespace bootleg::win::client

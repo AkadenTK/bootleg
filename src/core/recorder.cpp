@@ -109,6 +109,10 @@ void Recorder::write(const FrameRecord& rec) {
 
 void Recorder::finish(bool disarmed) {
     run_->disarmed = disarmed;
+    for (auto& [frame, why] : late_wrong_)
+        if (frame >= run_->first_frame && frame <= run_->last_frame) run_->wrong_frames.emplace_back(frame, why);
+    std::erase_if(late_wrong_, [&](const auto& w) { return w.first <= run_->last_frame; });
+    std::sort(run_->wrong_frames.begin(), run_->wrong_frames.end());
     sink_.run_finished(*run_);
     run_.reset();
     state_ = State::Idle;

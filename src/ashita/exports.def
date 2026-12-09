@@ -1,0 +1,5 @@
+LIBRARY bootleg
+EXPORTS
+    expCreatePlugin=_expCreatePlugin@4
+    expDestroyPlugin=_expDestroyPlugin@4
+    expGetInterfaceVersion=_expGetInterfaceVersion@0

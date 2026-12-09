@@ -1,10 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(bootleg CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>") # static CRT: nothing to install
 
-# The shared core: plain C++17 with no Windows or game dependencies, unit-tested on the build host.
+# The shared core: plain C++20 with no Windows or game dependencies, unit-tested on the build host.
 add_library(bootleg_core STATIC
   src/core/frame.cpp
   src/core/gate.cpp
@@ -37,9 +38,11 @@ add_compile_options(/W3 /utf-8 -Wno-microsoft-include -Wno-nonportable-include-p
 # Code shared by both hosts that knows Windows, Direct3D 8 and the game client.
 add_library(bootleg_win STATIC
   src/win/capture.cpp
+  src/win/client.cpp
   src/win/encoder.cpp
   src/win/game.cpp
   src/win/host.cpp
+  src/win/util.cpp
   src/win/stamp_draw.cpp
 )
 target_link_libraries(bootleg_win PUBLIC bootleg_core)
@@ -52,4 +55,7 @@ target_include_directories(bootleg_win PUBLIC "${ASHITA_SDK}/d3d8/includes")
 add_library(bootleg_ashita SHARED src/ashita/plugin.cpp src/ashita/exports.def)
 set_target_properties(bootleg_ashita PROPERTIES OUTPUT_NAME bootleg)
 target_include_directories(bootleg_ashita PRIVATE "${ASHITA_SDK}")
-target_link_libraries(bootleg_ashita PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib" user32 gdi32)
+# The SDK asks for Psapi.lib by that spelling; the xwin libraries are lower-case.
+target_link_options(bootleg_ashita PRIVATE /nodefaultlib:Psapi.lib)
+target_link_libraries(bootleg_ashita PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib" user32 gdi32 psapi)
+

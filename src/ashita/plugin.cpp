@@ -1,0 +1,114 @@
+// bootleg for Ashita v4: forwards Ashita's callbacks to the shared Windows-side code (win/host.h).
+#include "Ashita.h"
+
+#include <memory>
+#include <string>
+
+#include "win/host.h"
+
+namespace {
+
+constexpr const char* kVersion = "0.1.0";
+
+class Plugin;
+Plugin* g_plugin = nullptr; // for Ashita's plain-function input callbacks
+
+class Plugin final : public IPlugin, public bootleg::win::HostApi {
+public:
+    const char* GetName() const override { return "bootleg"; }
+    const char* GetAuthor() const override { return "Akaden"; }
+    const char* GetDescription() const override { return "Frame-accurate cutscene capture."; }
+    const char* GetLink() const override { return "https://github.com/AkadenTK/bootleg"; }
+    double GetVersion() const override { return 0.1; }
+    int32_t GetPriority() const override { return 0; }
+    uint32_t GetFlags() const override {
+        return uint32_t(Ashita::PluginFlags::UseCommands | Ashita::PluginFlags::UsePackets | Ashita::PluginFlags::UseDirect3D);
+    }
+
+    bool Initialize(IAshitaCore* core, ILogManager* log, uint32_t id) override {
+        core_ = core;
+        log_ = log;
+        id_ = id;
+        g_plugin = this;
+        return true;
+    }
+
+    void Release() override {
+        if (auto* kb = core_->GetInputManager()->GetKeyboard()) kb->RemoveCallback("bootleg");
+        bootleg_.reset();
+        g_plugin = nullptr;
+    }
+
+    bool Direct3DInitialize(IDirect3DDevice8* device) override {
+        bootleg_ = std::make_unique<bootleg::win::Bootleg>(*this, device, std::string("bootleg-ashita ") + kVersion);
+        core_->GetInputManager()->GetKeyboard()->AddCallback("bootleg", nullptr, &Plugin::on_device_state, nullptr);
+        return true;
+    }
+
+    bool HandleCommand(int32_t mode, const char* command, bool injected) override {
+        (void)mode;
+        (void)injected;
+        std::string line(command ? command : "");
+        const std::string prefix = "/bootleg";
+        if (line.compare(0, prefix.size(), prefix) != 0 || (line.size() > prefix.size() && line[prefix.size()] != ' '))
+            return false;
+        if (bootleg_) bootleg_->command(line.substr(prefix.size()));
+        return true;
+    }
+
+    bool HandleIncomingPacket(uint16_t id, uint32_t size, const uint8_t* data, uint8_t* modified, uint32_t sizeChunk,
+                              const uint8_t* dataChunk, bool injected, bool blocked) override {
+        (void)modified, (void)sizeChunk, (void)dataChunk, (void)injected, (void)blocked;
+        if (bootleg_) bootleg_->packet(true, id, data, size);
+        return false;
+    }
+
+    bool HandleOutgoingPacket(uint16_t id, uint32_t size, const uint8_t* data, uint8_t* modified, uint32_t sizeChunk,
+                              const uint8_t* dataChunk, bool injected, bool blocked) override {
+        (void)modified, (void)sizeChunk, (void)dataChunk, (void)injected, (void)blocked;
+        if (bootleg_) bootleg_->packet(false, id, data, size);
+        return false;
+    }
+
+    void Direct3DPresent(const RECT*, const RECT*, HWND, const RGNDATA*) override {
+        if (bootleg_) bootleg_->present();
+    }
+
+    void Direct3DBeginScene(bool isRenderingBackBuffer) override {
+        if (bootleg_ && isRenderingBackBuffer) bootleg_->begin_scene();
+    }
+
+private:
+    static HRESULT __stdcall on_device_state(LPDIRECTINPUTDEVICE8A device, DWORD size, LPVOID data) {
+        (void)device;
+        if (g_plugin && g_plugin->bootleg_ && data) g_plugin->bootleg_->keyboard_state(static_cast<uint8_t*>(data), size);
+        return DI_OK;
+    }
+
+    // HostApi
+    void print(const std::string& line) override {
+        core_->GetChatManager()->Write(1, false, ("[bootleg] " + line).c_str());
+    }
+    void log(const std::string& line) override { log_->Log(uint32_t(Ashita::LogLevel::Info), "bootleg", line.c_str()); }
+    std::string config_dir() override {
+        std::string base = core_->GetInstallPath();
+        if (!base.empty() && base.back() != '\\') base += '\\';
+        return base + "config\\bootleg";
+    }
+
+    IAshitaCore* core_ = nullptr;
+    ILogManager* log_ = nullptr;
+    uint32_t id_ = 0;
+    std::unique_ptr<bootleg::win::Bootleg> bootleg_;
+};
+
+} // namespace
+
+extern "C" {
+IPlugin* __stdcall expCreatePlugin(const char* args) {
+    (void)args;
+    return new Plugin();
+}
+void __stdcall expDestroyPlugin(void* instance) { delete static_cast<Plugin*>(instance); }
+double __stdcall expGetInterfaceVersion() { return ASHITA_INTERFACE_VERSION; }
+}

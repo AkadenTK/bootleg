@@ -48,6 +48,8 @@ public:
     void arm(const Settings& settings, int width, int height);
     void frame(FrameRecord rec, const std::string& local_time);
     void disarm();
+    // A frame found to be wrong after its row was written (for example, its pixels failed to read back).
+    void mark_wrong(int64_t frame, std::string why) { late_wrong_.emplace_back(frame, std::move(why)); }
 
     bool in_run() const { return state_ != State::Idle; }
     int64_t run_frames() const { return run_ ? int64_t(run_->present_us.size()) : 0; }
@@ -73,6 +75,7 @@ private:
     int64_t run_start_us_ = 0;
     int64_t end_us_ = 0;
     std::optional<uint32_t> last_event_;
+    std::vector<std::pair<int64_t, std::string>> late_wrong_;
 };
 
 } // namespace bootleg

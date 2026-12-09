@@ -1,0 +1,59 @@
+// Reads what the timeline needs from the running game client: zone, events, the event clock, dialog state,
+// motions, camera, movement and fades. Shared by both hosts; the internals it relies on are in client.h and
+// docs/INTERNALS.md.
+#pragma once
+#include <cstdint>
+#include <fstream>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/frame.h"
+#include "win/client.h"
+
+namespace bootleg::win {
+
+class Game {
+public:
+    ~Game();
+
+    // Finds what it needs in the game's memory and starts watching the event VM. False with `error` when the
+    // client is not one it knows.
+    bool init(std::string& error);
+    bool ready() const { return ready_; }
+
+    // From the host's packet hooks.
+    void packet(bool incoming, uint16_t id, const uint8_t* data, uint32_t size);
+
+    // The update that just ran, called once per frame before Present.
+    Observation observe();
+
+    // Sets the client's frame rate divisor to 2 (30 fps), or puts back what it was.
+    bool set_30fps(bool on);
+
+    // `debug`: a status line; `debug trace PATH|off`: one line of raw client state per frame.
+    std::vector<std::string> debug_lines();
+    bool trace(const std::string& path);
+
+private:
+    uintptr_t timing() const;
+    std::string entity_name(uint32_t server_id) const;
+    void trace_frame(const Observation& obs, const std::vector<client::OpcodeRecord>& ops);
+
+    client::Addresses a_;
+    bool ready_ = false;
+
+    std::mutex mu_;
+    std::vector<Packet> packets_;
+
+    std::optional<EventInfo> event_;
+    bool skip_running_ = false;
+    int64_t message_ = -1;
+    std::optional<uint32_t> saved_divisor_;
+
+    std::ofstream trace_;
+    uint32_t last_updates_ = 0;
+};
+
+} // namespace bootleg::win

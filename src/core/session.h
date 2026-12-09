@@ -23,6 +23,7 @@ public:
     const Settings& settings() const { return settings_; }
     Advance& advance() { return advance_; }
     const Recorder& recorder() const { return recorder_; }
+    void mark_wrong(int64_t frame, std::string why) { recorder_.mark_wrong(frame, std::move(why)); }
 
     void arm(int width, int height);
     void disarm();

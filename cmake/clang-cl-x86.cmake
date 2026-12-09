@@ -10,6 +10,7 @@ if(NOT XWIN_DIR)
   message(FATAL_ERROR "Set XWIN_DIR to the xwin-unpacked 32-bit MSVC CRT and Windows SDK.")
 endif()
 set(XWIN_DIR "${XWIN_DIR}" CACHE PATH "xwin-unpacked MSVC CRT and Windows SDK")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES XWIN_DIR)
 
 set(CMAKE_C_COMPILER clang-cl)
 set(CMAKE_CXX_COMPILER clang-cl)

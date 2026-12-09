@@ -7,6 +7,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [[ -f "$root/local/build.env" ]] && source "$root/local/build.env"
+export XWIN_DIR ASHITA_SDK
 
 case "${1:-}" in
   test)
