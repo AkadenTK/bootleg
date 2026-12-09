@@ -96,6 +96,18 @@ choice-open byte and the pointer to the choice window. In the window: +0x24 the 
 row (from 0, counting shown rows only). The window's own row text (row nodes from +0x14, text at node +0x10) is in the UI's
 glyph encoding; bootleg reads the source buffer instead.
 
+**Game text.** Choice rows and entity names are in the client's text encoding: Shift-JIS (code page 932) with its own
+additions. Row 0x85 holds Western European characters: trail bytes 0x40-0x5F are Windows-1252 0x80-0x9F (`„` 85 44,
+`“` 85 53, `œ` 85 5C) and trail bytes 0x80-0xDE are U+00A1-U+00FF (trail + 0x21: `ä` 85 C3, `ö` 85 D5, `ü` 85 DB,
+`ß` 85 BE, `é` 85 C8, `â` 85 C1, `ç` 85 C6). 0x87 0xB2 and 0x87 0xB3 open and close quotations in the English text
+(`“Serpent Generals.”`), where code page 932 has no character. Everything else decodes as code page 932 (`∞` 81 87,
+`★` 81 9A, Japanese). `core/text.cpp` converts; on Windows the code page 932 pairs go through
+`MultiByteToWideChar(932)`; the element icons (0xEF 0x1F-0x26) and other pairs with no character become U+FFFD.
+Derived from the game's own data: the event message files (byte-wise XOR 0x80) of the German, French and English
+clients, where these bytes stand in words whose spelling is known (`Ich überlege`, `l'événement`, `s'il vous plaît`,
+`„Sonderregeln“`). The unit tests (`tests/text_tests.cpp`) use those strings. Choice rows in English event files
+also carry Japanese (`どうする？` / `変更しない`, a music choice) and `∞` (`Level restriction: ∞.`).
+
 ## Entities and actors
 
 The entity table (`25 FF FF 00 00 8B 04 85 [table] 85 C0 74`, several sites, same table) holds 0x900 entity
@@ -124,26 +136,37 @@ end, decrements the plays left (+0x2C) or wraps. A looping clip reports frame co
 reports (frame count - position on its first frame) / rate.
 
 **Routines and effects.** An actor's tasks are a list at actor +0x68, linked through +0x2C; each list node sits at
-+0x34 inside its task object. Tasks of class `CMoSchedularTask` are running schedulers. A task holds no name. A task
-that appears in the update where entity +0x1EC (the action the entity was told to perform) changes is a routine, named
-by +0x1EC (a gesture's task lasts until the idle restarts). Any other new task is an effect, named by the most recent
-effect start the hook saw: opcode 0x45 (load and start a scheduler on two entities), whose 4cc is operand 11. Effect
-names wait up to 60 frames for their task. A load-routine opcode (0x5B, 0x66) that is still loading is reported as
-pending, with the routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
++0x34 inside its task object. Tasks of class `CMoSchedularTask` are running schedulers. A scheduler task's +0x80
+points to a handle whose first word is the schedule resource it runs (the task's initialiser,
+`FFXiMain.dll+0x573E0`, copies the handle from the resource's +0x14 and divides by the resource's +0x7C when it
+scales a schedule to a given duration). In the schedule resource: +0x20 its 4cc name, +0x7C its whole length in 60 Hz
+frames. The task's +0x9C is its playback rate (1.0 unless scaled). Every new scheduler task is reported with that name
+and `length` = resource +0x7C / rate, read when the task appears. A task whose name matches an effect the event script
+started in the last 60 frames (opcode 0x45, load and start a scheduler on two entities, 4cc in operand 11) is an
+effect; any other is a routine. A load-routine opcode (0x5B, 0x66) that is still loading is reported as pending, with
+the routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
 
-`length`: a scheduler task holds its current stage's elapsed (+0x94) and remaining (+0x98) time as floats in 60 Hz
-frames; their sum when the task appears is reported.
+An earlier build named a routine by entity +0x1EC (the 4cc of the action the entity was last told to perform) and
+its length from +0x94 + +0x98 (elapsed and remaining time of the scheduler's current step). Both were wrong for some
+tasks: the client starts schedulers that no action command names (in B: turns and looks toward another actor after
+the look-at opcodes 0x1E, 0x27 and 0x4A, and short schedules on bystanders while another actor talks), so +0x1EC was
+empty or stale for them and they were reported as `????`; and +0x94/+0x98 cover only the step running when the task
+appears. The resource name and length cover every scheduler.
 
-**Fades.** Screen fades are effects the event script starts by name: `fdo?` fades out, `fdi?` fades in (seen: `fdo2`,
-`fdi2`, started on the event's main actor). While such an effect runs, `fade` is `out` or `in`. Checked against the
+Found by walking live scheduler tasks during B with the dev plugin's memory reader (the resource's name sits at +0x20
+for every schedule seen: `tlk0`, `s044`, `v001`, `fdo1`, `fdi1`), then reading the initialiser above for what +0x80
+and +0x7C are. Checked: the fades `fdo1`/`fdi1` report 60, matching the 60-frame brightness ramps measured in B;
+in A, `oro1` 96, `oro0` 184, `tlk0` 239, `dis0` 93 against 98, 186, 242 and 96 between their start and end rows (the
+end is seen on the update after the last frame, and frames are 2 ticks).
+
+**Fades.** Screen fades are effects the event script starts by name: `fdo?` fades out, `fdi?` fades in (seen: `fdo1`,
+`fdo2`, `fdi1`, `fdi2`, started on the event's main actor). While such an effect runs, `fade` is `out` or `in`. Checked against the
 video's brightness (docs/verification.md).
 
 **Movement.** An event actor whose position or heading changes between frames is `moving`.
 
 **Camera.** The camera is read from Direct3D rather than client memory: the view transform the game last set
 (`GetTransform(D3DTS_VIEW)` at Present) changes between frames while the camera moves.
-
-**Screen fades** are not found yet.
 
 ## Input
 

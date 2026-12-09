@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <filesystem>
 
+#include "core/text.h"
+
 namespace bootleg::win {
 
 std::wstring widen(const std::string& s) {
@@ -12,6 +14,16 @@ std::wstring widen(const std::string& s) {
     MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), out.data(), n);
     return out;
 }
+
+namespace {
+uint32_t cp932_pair(uint8_t lead, uint8_t trail) {
+    const char in[2] = {char(lead), char(trail)};
+    wchar_t out[2] = {};
+    return MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, in, 2, out, 2) == 1 ? uint32_t(out[0]) : 0;
+}
+} // namespace
+
+std::string game_text(std::string_view text) { return game_text_utf8(text, cp932_pair); }
 
 std::string narrow(const std::wstring& s) {
     if (s.empty()) return {};

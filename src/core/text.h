@@ -1,0 +1,18 @@
+// The client's text encoding to UTF-8. The client writes Shift-JIS (code page 932) with its own additions: row
+// 0x85 holds the Western European letters and punctuation, and 0x87 0xB2 / 0x87 0xB3 are the double quotes the
+// English text uses (docs/INTERNALS.md, "Game text").
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace bootleg {
+
+// Decodes one Shift-JIS two-byte character to a code point, 0 when the pair has none. The platform supplies it.
+using DecodePair = uint32_t (*)(uint8_t lead, uint8_t trail);
+
+// Converts printable text: control bytes (below 0x20, and 0x7F) are dropped, so callers remove the client's control
+// codes first. A character with no Unicode equivalent becomes U+FFFD.
+std::string game_text_utf8(std::string_view text, DecodePair decode);
+
+} // namespace bootleg

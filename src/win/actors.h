@@ -26,6 +26,7 @@ private:
     struct Task {
         Kind kind;
         std::string name;
+        int length; // 60 Hz frames, -1 if unknown
     };
     struct EffectName {
         std::string name;
@@ -42,7 +43,6 @@ private:
         std::string name;
         Clip clip;
         std::map<uintptr_t, Task> tasks; // running routines and effects
-        std::string last_action;         // the routine the entity last began
         std::string latest_routine;      // the last routine that started and is still running
         float pose[7] = {}; // drawn position and rotation
         uint32_t seen = 0;

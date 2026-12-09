@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "win/client.h"
+#include "win/util.h"
 
 namespace bootleg::win {
 
@@ -47,7 +48,7 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
         if (inserted) {
             char name[29] = {};
             client::read_bytes(e + client::entity::kName, name, 28);
-            a.name = name;
+            a.name = game_text(name);
         }
         update_routines(id, a, e, inserted, obs);
         update_clip(id, a, e, inserted, obs);
@@ -118,15 +119,9 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
 }
 
 void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
-    // Routines and effects running on the actor: the scheduler tasks in its task list (client.h, `actor`). A task
-    // carries no name of its own. One that appears as the entity's action changes is that routine; any other one is
-    // the effect the script started most recently.
-    char code[4] = {};
-    client::read_bytes(entity + client::entity::kLastAction, code, 4);
-    const std::string action = fourcc(reinterpret_cast<const uint8_t*>(code));
-    const bool action_changed = !first && action != a.last_action;
-    a.last_action = action;
-
+    // Routines and effects running on the actor: the scheduler tasks in its task list, each running a schedule that
+    // carries its name and whole length (client.h, `actor` and `schedule`). A task whose name the script just
+    // started as an effect is that effect; any other one is a routine.
     std::map<uintptr_t, Task> now;
     const uintptr_t actor = read<uintptr_t>(entity + client::entity::kActor);
     uintptr_t node = actor ? read<uintptr_t>(actor + client::actor::kTasks) : 0;
@@ -139,12 +134,24 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
         auto known = a.tasks.find(task);
         if (known != a.tasks.end()) {
             now.emplace(task, known->second);
-        } else if (action_changed || effect_names_.empty() || first) {
-            now.emplace(task, Task{Kind::Routine, action});
-        } else {
-            now.emplace(task, Task{Kind::Effect, effect_names_.front().name});
-            effect_names_.pop_front();
+            continue;
         }
+        Task t{Kind::Routine, "????", -1};
+        if (const uintptr_t schedule = read<uintptr_t>(read<uintptr_t>(task + client::actor::kTaskSchedule))) {
+            uint8_t name[4] = {};
+            client::read_bytes(schedule + client::schedule::kName, name, 4);
+            t.name = fourcc(name);
+            const uint32_t frames = read<uint32_t>(schedule + client::schedule::kLength);
+            const float speed = read<float>(task + client::actor::kTaskSpeed);
+            if (frames > 0 && frames < 1000000 && speed > 0) t.length = int(std::lround(frames / speed));
+        }
+        for (auto e = effect_names_.begin(); e != effect_names_.end(); ++e)
+            if (e->name == t.name) {
+                t.kind = Kind::Effect;
+                effect_names_.erase(e);
+                break;
+            }
+        now.emplace(task, t);
     }
     if (!first) {
         for (const auto& [task, t] : a.tasks)
@@ -156,9 +163,7 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
             s.entity_name = a.name;
             s.kind = t.kind;
             s.name = t.name;
-            // The scheduler's current stage: time elapsed plus time left, in 60 Hz frames.
-            const float total = read<float>(task + client::actor::kTaskElapsed) + read<float>(task + client::actor::kTaskRemaining);
-            if (total > 0 && total < 100000) s.length = int(std::lround(total));
+            if (t.length >= 0) s.length = t.length;
             obs.starts.push_back(s);
             if (t.kind == Kind::Routine) a.latest_routine = t.name;
         }

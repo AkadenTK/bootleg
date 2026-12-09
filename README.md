@@ -129,7 +129,7 @@ was cut short by `disarm`, and the video file or the reason it failed.
 
 ## Limits
 
-- Choice `options` hold only plain ASCII characters; other characters in a row are left out.
-- A routine's `length` is the length of its first stage, which is the whole routine for single gestures.
+- Game text (choice `options`, entity names) is converted to UTF-8. The few symbols the game draws as icons (the
+  element icons) have no Unicode character and come out as U+FFFD.
 - The Windower 4 addon was run in game once, under a software-rendered display; see `docs/verification.md`.
 - `docs/verification.md` lists which timeline fields were checked and how far each can be trusted.

@@ -15,6 +15,7 @@ add_library(bootleg_core STATIC
   src/core/session.cpp
   src/core/settings.cpp
   src/core/stamp.cpp
+  src/core/text.cpp
   src/core/timeline.cpp
 )
 target_include_directories(bootleg_core PUBLIC src)
@@ -22,7 +23,7 @@ target_include_directories(bootleg_core PUBLIC src)
 if(BOOTLEG_HOST_TESTS)
   enable_testing()
   add_executable(core_tests tests/main.cpp tests/gate_tests.cpp tests/stamp_tests.cpp tests/recorder_tests.cpp
-                 tests/settings_tests.cpp tests/mkv_tests.cpp)
+                 tests/settings_tests.cpp tests/mkv_tests.cpp tests/text_tests.cpp)
   target_link_libraries(core_tests bootleg_core)
   add_test(NAME core_tests COMMAND core_tests)
   return()

@@ -32,12 +32,17 @@ which section it concerns.
 
 ## Questions and proposed changes
 
-1. **`length` of a routine** ("Timeline", `starts`). bootleg reports the length of a routine's first stage, which is the
-   whole routine for a single gesture (`oro1`: 96). A routine with several stages (a talking loop) runs longer.
-   Proposed: say whether `length` is the first stage or the whole routine.
+1. **`length` of a routine or effect** ("Timeline", `starts`). bootleg reports the whole routine or effect, known when
+   it starts: in A, `oro1` 96, `oro0` 184, `tlk0` 239, `dis0` 93, each ending 2 to 3 ticks after that (the next frame
+   on the 2-tick grid); fades 60. Proposed: say that `length` is the whole routine.
 2. **`length` of a clip that plays once.** bootleg reports the time from its start row to its `finished` row (`or20`:
    86), not the full frame count, because a clip can start a few frames in. For a looping clip it reports one cycle.
 3. **Fade direction while the screen is already black.** A script can start a fade-out on an already black screen (B,
    at the start of event 7). bootleg reports `fade: out` for it, since it holds the gate either way.
-4. **Two routines started on one entity in the same frame** would both get the later name (not seen).
-5. **Routines without a name.** In B, a few routines start with no readable name; bootleg reports `????`.
+4. **Routines the script doesn't name.** In B the client runs short routines that no script command names: an actor
+   turning to look at another after a look-at command, and brief ones on bystanders while another actor talks. They
+   have names of their own in the game data, and bootleg reports those (an earlier build reported `????` for them).
+   They are routines in the timeline like any other. Proposed: say that a routine the script did not start by name
+   is still reported, with the game's own name for it.
+5. **Text encoding.** Game text (choice `options`, `entity_name`) is written as UTF-8, converted from the client's
+   encoding, including accented letters and Japanese. Proposed: say that text fields are UTF-8.

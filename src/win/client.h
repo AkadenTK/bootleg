@@ -25,9 +25,15 @@ constexpr uint32_t kTasks = 0x68;    // list of tasks running on the actor
 constexpr uint32_t kTaskNext = 0x2C; // next node in that list
 constexpr uint32_t kTaskNode = 0x34; // where the list node sits inside its task object
 constexpr const char* kSchedulerClass = "CMoSchedularTask";
-constexpr uint32_t kTaskElapsed = 0x94;   // float, 60 Hz frames into the scheduler's current stage
-constexpr uint32_t kTaskRemaining = 0x98; // float, 60 Hz frames left in it
+constexpr uint32_t kTaskSchedule = 0x80; // scheduler task: -> pointer to the schedule it runs
+constexpr uint32_t kTaskSpeed = 0x9C;    // scheduler task: float, schedule frames per 60 Hz frame (1 unless scaled)
 } // namespace actor
+
+namespace schedule {
+// A schedule resource from the game data: what a routine or effect plays, start to end.
+constexpr uint32_t kName = 0x20;   // 4 characters
+constexpr uint32_t kLength = 0x7C; // uint32, its whole length in 60 Hz frames
+} // namespace schedule
 
 namespace model {
 // Motion slots: one per skeleton part, 0x14 apart; each holds its current motion queue entry at +8.

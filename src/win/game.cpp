@@ -148,7 +148,7 @@ Observation Game::observe() {
 
 std::vector<std::string> Game::choice_options() const {
     // The rows follow the title after 0x0B, separated by 0x07; 0x7F starts a two-byte control code. Rows the script
-    // hides are left out, so the list matches the rows as shown.
+    // hides are left out, so the list matches the rows as shown. Text is converted to UTF-8 (core/text.h).
     char buf[1024] = {};
     if (!a_.query_text || !client::read_bytes(a_.query_text, buf, sizeof buf - 1)) return {};
     std::vector<std::string> rows;
@@ -157,7 +157,7 @@ std::vector<std::string> Game::choice_options() const {
     std::string row;
     int index = 0;
     auto flush = [&] {
-        if (!((hidden_rows_ >> index) & 1)) rows.push_back(row);
+        if (!((hidden_rows_ >> index) & 1)) rows.push_back(game_text(row));
         row.clear();
         ++index;
     };
@@ -165,8 +165,7 @@ std::vector<std::string> Game::choice_options() const {
         const unsigned char c = static_cast<unsigned char>(*p);
         if (c == 0x07) flush();
         else if (c == 0x7F) { if (p[1]) ++p; }
-        else if (c >= 0x20 && c < 0x7F) row += char(c);
-        else if (c >= 0x80 && p[1]) ++p; // a two-byte character: not ASCII, left out
+        else row += char(c); // a two-byte character's second byte is never 0x07 or 0x7F
     }
     if (!row.empty()) flush();
     return rows;
