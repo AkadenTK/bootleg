@@ -25,13 +25,13 @@ Test events:
 | `packets` | 0x032 in at the start of A, 0x05B out at its end, against the packets recorded for the conversation. | Present on the expected frames. |
 | `starts` / `ends` (clips) | Against the routines in A (event 3504, answer 2). A clip starts on the frame its blend-in begins: for a routine's step, the step's start; for the idle after a gesture, the frame the gesture's last step finishes. | ta00, or00, or20 and dis0 start on the same frame as their routines (tlk0, oro0, oro1, dis0), with `blend_in` 10, 10, 10, 20. tlk0 and or10 start 53 and 72 ticks in, on the frame ta00 and or00 finish. The idle starts on the frame or20 finishes (`blend_in` 10) and the frame dis0 finishes (20). The new pose is fully in 10 or 20 ticks later, when the blend is over (an earlier build reported the start then). |
 | `starts` / `ends` (routines) | Against the gestures in A: a routine starts when the NPC begins it and ends when the NPC returns to its idle (about 47 frames for oro1). In B, every routine start checked for a name. | As specified. In B (11,646 frames), every routine has a name. The ones an earlier build reported as `????` are routines the client runs without the script naming them: `@tl0` and `@tr0` (an actor turning toward another after a look-at command) and `init` / `hwpc` (two-frame routines on bystanders while another actor talks, four of each). |
-| `starts` / `ends` (effects) | B's script-started effects against the video: screen fades (`fdi2`, `fdo2`), scene effects (`s000`-`s028`), an overlay (`ovl1`). | Reported as `effect`, separately from routines: 18 effect starts in B, each named by the game data and matching an effect the script started by that name. |
+| `starts` / `ends` (routines the script starts by name) | B's scene sequences (`s000`-`s028`), screen fades (`fdi2`, `fdo2`) and overlay (`ovl1`), against the opcodes that start them and the video. | Reported as `routine` with their whole length, from the update the script starts them to their end, and they hold the gate until then (prompt 7425 until `s005` ends at clock 546, 7112 until `s028` ends). An earlier build reported them as `effect` and let them go after 2 s. bootleg reports no `effect`: visual effects that no routine starts are not detected. |
 | `loops` | Cycle counts of idles and talking loops in A. | Plausible cycle lengths (idle about 47 frames); not checked frame by frame against the video. |
-| `length` | Clips that play once: `length` against the frames from their start row to their `finished` row in A. Looping clips: the cycle (idle 93, about 46.5 frames). Routines and effects: `length` against the event clock between their start and end rows, A and B. | Clips: a routine's clip reports its step's duration, start row to `finished` row: ta00 53 vs 54, or00 72 vs 72, or20 96 vs 96, dis0 93 vs 94 (the 1-tick differences are the 2-tick frame grid). Routines and effects cover the whole routine: in A, oro1 96, oro0 184, tlk0 239, dis0 93, ending 98, 186, 242, 96 ticks after they start. In B, 51 of 55 routines and effects with a `length` end 2 or 3 ticks after it (the next frame); fades report 60 or 120 and match the brightness ramps. The other four: two end early because the script replaced them (`@tr0` at 30 of 255, `ten0` at 18 of 53) and two scene effects ran longer than their length (`s004` 904 vs 780, `s028` 454 vs 421). `init` and `hwpc` have no length (left out). |
+| `length` | Clips that play once: `length` against the frames from their start row to their `finished` row in A. Looping clips: the cycle (idle 93, about 46.5 frames). Routines: `length` against the event clock between their start and end rows, A and B. | Clips: a routine's clip reports its step's duration, start row to `finished` row: ta00 53 vs 54, or00 72 vs 72, or20 96 vs 96, dis0 93 vs 94 (the 1-tick differences are the 2-tick frame grid). Routines cover the whole routine: in A, oro1 96, oro0 184, tlk0 239, dis0 93, ending 98, 186, 242, 96 ticks after they start. In B, 51 of 55 routines with a `length` end 2 or 3 ticks after it (the next frame); fades report 60 or 120 and match the brightness ramps. The other four: two end early because the script replaced them (`@tr0` at 30 of 255, `ten0` at 18 of 53) and two scene sequences ran longer than their length (`s004` 904 vs 780, `s028` 454 vs 421). `init` and `hwpc` have no length (left out). |
 | `camera` | B's camera pans and cuts against the rows. A has a fixed camera. | `moving` while the camera moves; `still` otherwise. |
-| `moving` | B's walking actors against the video (player and NPCs walking in the introduction). | Listed while they walk or turn (1913 rows in a 22843-frame run of B). An earlier build read the wrong position and listed nothing. |
+| `moving` | B's walking actors against the video (player and NPCs walking in the introduction); the turns at the start of A from the side against the video. | Listed while they walk or turn. In A from 90 degrees, Gondebaud's and the player's turns are listed from clock 2 to 26 and 30, and the video shows Gondebaud turning until about clock 24-28. An earlier build listed a turn on one frame only (the heading it read jumps to the end of the turn at once), and before that read the wrong position and listed nothing. |
 | `fade` | Against B's video brightness (mean luma per frame). | Every detected fade matches a brightness ramp to about a frame: `out` 2558-2618 (90 to 0), `in` 2812-2872 (5 to 79), `out` 7758-7818 (94 to 6), and the introduction's slow `in` over about 300 frames. One `out` (2741-2801) runs while the screen is already black, as the script asks. Fades hold the gate (144 gated frames in B). |
-| `dialog.state` | `prompt` against each message waiting for Enter in A and B (chat log timestamps), `choice` while the choice menu shows. | Match. `showing` is never reported (see `docs/spec-notes.md`). |
+| `dialog.state` | `prompt` against each message waiting for Enter in A and B (chat log timestamps), `showing` against the narration of B's event 0 that closes by itself, `choice` while the choice menu shows. | Match. B's narration (7416-7424) is `showing` for 150, 180 or 210 frames each (5, 6 or 7 s, as each message's text asks) and then `none`; none of it is pressed. An earlier build reported it as `prompt` and pressed on it. |
 | `dialog.message` | Message numbers against the order of messages in A (15622, 15624, 15680, 15681, the choice 15628, then 15629 or 15630 depending on the answer). | Consistent and different per message; the choice has its own number (an earlier build kept the previous message's number while the choice showed). |
 | `dialog.options` | Against the choice shown in A. | `["I'd love to.", "I'm not sure it's for me."]`, rows as shown; B's `["Fight monsters!", "Go shopping.", "Find some work."]`. Rows the script hides are left out (not seen in A or B). Text is converted to UTF-8; no choice in A or B has characters outside ASCII, so the conversion is checked by unit tests on choice rows taken from the game's data (German, French, English quotes and symbols, Japanese). |
 | `gate`, `held_by` | Against what the video shows moving at each prompt in A; every press checked by `tools/check_run.py`. | All presses in A and B landed exactly `hold` (15) frames after the gate opened; no forced presses in the final runs. |
@@ -63,14 +63,18 @@ The spec's gate cases are unit tests of the gate and press logic (`tests/gate_te
 All pass, as do tests for pending routines, a routine holding until it ends, a gate that closes again for something
 starting during the hold and reopens (the hold counts again; a fade, an idle restart), a new message during the
 hold starting a new gate, `hold N` and `manual` modes, choice answers in order, waiting for `choose N`, a press that
-didn't take (repeated after 60 frames), and a clip that starts and finishes within one update.
+didn't take (repeated after 60 frames), a clip that starts and finishes within one update, an idle restarting after a
+step that played the same clip (counted from the restart, and not ended by that step's end on the same frame), and
+text that closes by itself (no gate, no press).
 
 In game (A, answer 2), the choice opens one frame after the NPC begins a gesture routine; the gate held for the
 routine, its clip and the idle that starts when the gesture finishes, and opened 136 frames after the choice
 appeared. Each of the five prompts and the choice opened its gate once, and every press came `hold` frames after it.
-In B, message 7417's gate opened, and 13 frames later, before the press was due, the script started two effects:
-the gate closed for them and the message closed by itself (clock 1174) without a press. Of B's 35 prompts, one
-reopened its gate: the choice 7452, where the NPC's idle restarted after a talking loop eight frames after the gate
+In A from the side (90 degrees), the NPC's turn plays `idl0` as a 240-tick step; after each later gesture the idle
+restarts with its own 93-tick cycle and the gate opens at its second loop end (choice: idle restarts at clock 930, gate
+1116; last prompt: 1251, gate 1441), as it does from in front. The player's turn ends in the same way: its idle
+restarts once, with its own 128-tick cycle, on the frame the turn's step ends. B's event 0 has no prompt (its text
+closes by itself). Of B's 36 prompts, one reopened its gate: the choice 7452, where the NPC's idle restarted after a talking loop eight frames after the gate
 opened (that idle is a clip no routine announces, reported with `seen_late`). No forced press.
 
 A run's gate also forgets what it followed when an event ends: an idle that restarted just before event 3504 ended
@@ -132,8 +136,11 @@ resolution is about one frame (33 ms) and it relies on the reference recording's
 
 ## Known limits
 
-- A routine's or effect's `length` is the length the game data gives it; the script can stop it sooner or hold it
-  longer (two scene effects in B ran 33 and 124 ticks over).
+- A routine's `length` is the length the game data gives it; the script can stop it sooner or hold it longer (two
+  scene sequences in B ran 33 and 124 ticks over).
+- `effect` is never reported (see `starts` / `ends` above).
+- A turn is `moving` until the drawn heading is within 2 degrees of where the turn ends; the last degrees of the ease
+  are not counted.
 - The text conversion was not seen on a real choice with accented or Japanese text in game (none in A or B); it is
   unit-tested on such rows from the game's data. The element icons come out as U+FFFD.
 - Clips no routine announces (walking, the idle after stopping or after a talking loop) are reported when their

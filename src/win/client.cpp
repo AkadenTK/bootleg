@@ -116,6 +116,17 @@ bool find(Addresses& a, std::string& missing) {
     }
     // The open-choice opcode copies the choice's text from its buffer.
     if (uintptr_t p = one("choice text", "6A 05 8B CD 89 44 24 28 BE ?? ?? ?? ?? 8D 7C 24 2C")) a.query_text = u32_at(p + 0x09);
+    // The message opcodes look their text up through a table of message files; entry 1, the one they use, loads the
+    // pointer to the event message file: `mov eax, [esp+4]; mov ecx, [file]`.
+    if (uintptr_t p = one("event messages", "8B 4C 24 04 8B 04 8D ?? ?? ?? ?? 85 C0 74 10 83 F9 0B 7D 0B 8B 4C 24 08 51 "
+                                            "FF D0 83 C4 04 C3")) {
+        const uintptr_t lookup = u32_at(u32_at(p + 0x07) + 4);
+        static const uint8_t kLoad[] = {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x0D};
+        if (lookup >= code && lookup + 10 <= code + size && std::memcmp(reinterpret_cast<const void*>(lookup), kLoad, 6) == 0)
+            a.event_messages = u32_at(lookup + 6);
+        else
+            missing += std::string(missing.empty() ? "" : ", ") + "event message file";
+    }
     // The wait-for-action opcode reads its operands through the 4-byte operand reader: follow that call.
     if (uintptr_t p = one("code reader", "8D 4C 24 10 50 51 6A 01 8B CE E8 ?? ?? ?? ?? 50 8B CE E8", false))
         a.code = p + 0x0F + int32_t(u32_at(p + 0x0B));
@@ -149,7 +160,7 @@ int message_operand(uint16_t opcode) {
     }
 }
 
-// Where opcodes that start a routine or scheduled effect keep its 4cc.
+// Where opcodes that start a routine keep its 4cc.
 int name_operand(uint16_t opcode) {
     switch (opcode) {
     case 0x2C: case 0x2D: return 9;  // start an action on an entity, or on the zone
@@ -166,7 +177,7 @@ extern "C" void __cdecl on_opcode(void* vm, uint32_t arg) {
     r.owner = read<uint32_t>(r.vm + event_vm::kServerId);
     r.exec = read<uint16_t>(r.vm + event_vm::kExecPointer);
     if (int ofs = message_operand(r.opcode); ofs && g_operand) r.message = int32_t(g_operand(vm, nullptr, uint32_t(ofs)) & 0xFFFF);
-    // Opcodes that start a routine or a scheduled effect keep its 4cc at a fixed operand.
+    // Opcodes that start a routine keep its 4cc at a fixed operand.
     if (int ofs = name_operand(r.opcode); ofs && g_code) r.action = g_code(vm, nullptr, uint32_t(ofs));
     // The open-choice opcode's operand 5 is a mask of rows the script hides.
     if (r.opcode == kChoiceOpcode && g_operand) r.hidden_rows = g_operand(vm, nullptr, 5);

@@ -203,6 +203,46 @@ TEST(gate_idle_restart_during_hold) {
     CHECK_EQ(s.first_press(), 96 + 15);
 }
 
+TEST(gate_idle_restart_counts_from_restart) {
+    // Event 3504 from the side: a turn played idl0 as a 240-tick step earlier in the event; after a gesture the idle
+    // restarts at frame 0 with its own 93-tick cycle. It settles at its second loop end (186 ticks, frame 93), not
+    // its first.
+    Sim s;
+    s.run(-200, 150, [&](int64_t f, Observation& o) {
+        if (f >= 0) prompt(s, f, o);
+        if (f == -200) o.starts.push_back(clip("idl0", false, 240));
+        if (f == -80) o.ends.push_back({0x010E7001, Kind::Clip, "idl0", EndWhy::Finished});
+        looping(o, f, 0, 93, "idl0");
+    });
+    CHECK_EQ(s.first_open(), 93);
+    CHECK_EQ(s.first_press(), 93 + 15);
+}
+
+TEST(gate_idle_restart_as_its_step_ends) {
+    // The player's turn played idl0 as a 240-tick step; on the frame that step finishes, the idle restarts under the
+    // same name (128-tick cycle). The end is the step's: the restart holds until its first loop end (frame 64).
+    Sim s;
+    s.run(-120, 120, [&](int64_t f, Observation& o) {
+        if (f >= 0) prompt(s, f, o);
+        if (f == -120) o.starts.push_back(clip("idl0", false, 240));
+        if (f == 0) o.ends.push_back({0x010E7001, Kind::Clip, "idl0", EndWhy::Finished});
+        looping(o, f, 0, 128, "idl0");
+    });
+    CHECK(s.rows[120].gate->state == GateState::Closed);
+    CHECK_EQ(s.first_open(), 64);
+}
+
+TEST(gate_text_that_closes_by_itself) {
+    // A message that closes by itself shows as `showing`: no gate, no press, whatever runs.
+    Sim s;
+    s.run(0, 200, [&](int64_t, Observation& o) {
+        o.dialog.state = DialogState::Showing;
+        o.dialog.message = 7416;
+    });
+    CHECK(s.presses.empty());
+    for (const FrameRecord& r : s.rows) CHECK(!r.gate.has_value());
+}
+
 TEST(gate_new_message_is_a_new_prompt) {
     // The gate opened for message 1 at 0; message 2 appears at 5 while a clip runs, so the gate closes and the hold
     // counts again from when it settles.

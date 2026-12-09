@@ -2,11 +2,13 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 
 #include "core/json.h"
+#include "core/text.h"
 #include "win/util.h"
 
 namespace bootleg::win {
@@ -100,23 +102,17 @@ Observation Game::observe() {
         obs.event_end = std::make_pair(event_->id, cancelled ? EventEndWhy::Player : EventEndWhy::Finished);
         event_.reset();
         message_ = -1;
+        timed_message_ = {-1, false};
     } else if (event_) {
         event_->clock += obs.step;
     }
 
     if (event_) {
-        std::vector<std::string> effects;
-        for (const auto& op : ops) {
-            if (op.opcode != client::kStartEffectOpcode || !op.action) continue;
-            char name[5] = {};
-            std::memcpy(name, &op.action, 4);
-            effects.push_back(name);
-        }
-        actors_.effects_started(effects);
         actors_.update(event_actors(owner), obs);
-        // A routine the script is loading holds the gate until it starts.
+        // A routine the script is loading holds the gate until it starts: the load-routine opcodes run again each
+        // update until it has loaded; a scheduler the script starts by name (0x45) usually starts in the same update.
         for (const auto& op : ops) {
-            if (!op.action || (op.opcode != 0x5B && op.opcode != 0x66)) continue;
+            if (!op.action || (op.opcode != 0x5B && op.opcode != 0x66 && op.opcode != 0x45)) continue;
             char name[5] = {};
             std::memcpy(name, &op.action, 4);
             bool started = false;
@@ -138,12 +134,32 @@ Observation Game::observe() {
             obs.dialog.state = DialogState::Choice;
             obs.dialog.options = choice_options();
         }
-        else if (mess == 1) obs.dialog.state = DialogState::Prompt;
+        else if (mess == 1) obs.dialog.state = closes_by_itself(message_) ? DialogState::Showing : DialogState::Prompt;
         obs.dialog.message = message_;
     }
 
     if (trace_.is_open()) trace_frame(obs, ops);
     return obs;
+}
+
+bool Game::closes_by_itself(int64_t message) {
+    if (message < 0) return false;
+    if (message == timed_message_.first) return timed_message_.second;
+    // The loaded event message file: a length word, then one offset per message (from the end of the length word),
+    // then the messages, already decoded (docs/INTERNALS.md, "Dialog").
+    bool timed = false;
+    const uintptr_t file = read<uintptr_t>(a_.event_messages);
+    const uint32_t first = file ? read<uint32_t>(file + 4) : 0;
+    if (first >= 8 && uint64_t(message) < (first - 4) / 4) {
+        const uint32_t from = read<uint32_t>(file + 4 + uint32_t(message) * 4);
+        const uint32_t to = uint64_t(message) + 1 < (first - 4) / 4 ? read<uint32_t>(file + 8 + uint32_t(message) * 4)
+                                                                     : from + 0x400;
+        std::string text(std::min<uint32_t>(to > from ? to - from : 0, 0x1000), '\0');
+        if (!text.empty() && client::read_bytes(file + 4 + from, text.data(), text.size()))
+            timed = bootleg::closes_by_itself(text);
+    }
+    timed_message_ = {message, timed};
+    return timed;
 }
 
 std::vector<std::string> Game::choice_options() const {

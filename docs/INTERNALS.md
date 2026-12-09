@@ -74,8 +74,11 @@ nothing is inside the stub). `on_opcode` records the VM, its owner, the opcode a
   4-byte operand reader (found by following the call in the 0x53 handler,
   `8D 4C 24 10 50 51 6A 01 8B CE E8 [rel32] 50 8B CE E8`).
 
-**Tick 0** is the first update in which the owner's VM executes an opcode after the active byte is set (the client
-first loads the event's DAT files, which can take frames). **Event end** is the active byte returning to 0. `why` is
+**Tick 0** is the first update in which the owner's VM executes an opcode after the active byte is set. Between the
+event packet and tick 0 no VM executes anything: the client attaches the event to its actors over several updates (in
+B's event 7, entities with an event VM block went 1, 2, 5, 6, 7, 8 over 39 frames, with no late frame) and every VM
+starts on the update after the last one. So a chained event's tick 0 comes 39-49 frames after its 0x032 in B; that is
+the client, not bootleg. **Event end** is the active byte returning to 0. `why` is
 `player` when the cancel byte (below) is set, otherwise `finished`; a server cancel is not told apart yet.
 
 ## Dialog
@@ -83,9 +86,21 @@ first loads the event's DAT files, which can take frames). **Event end** is the 
 From the wait-for-message opcode 0x23 (signature `0F BE 05 [message state] 56 83 E8 00 8B F1 74 ?? 48 74 ?? 48 0F 85
 ?? ?? ?? ?? B0 01 A2 [x] A2 [y] A2 [cancel]`):
 
-- the message state byte: 1 while a printed message waits for the player (the print opcodes set it, Enter clears it);
-  2 around and after a choice when no message is shown; 0 otherwise. `prompt` = 1.
+- the message state byte: 1 while a printed message is shown (the print opcodes set it; Enter clears it, or the
+  message's own timer); 2 around and after a choice when no message is shown; 0 otherwise.
 - the cancel byte (third store): set when the player cancels the event.
+
+**Timed text.** Whether a shown message waits for the player is in its text, not in the message state: a message
+ending in the prompt code `7F 31` waits for Enter, one carrying `7F 34 N` closes by itself after N seconds (Bastok
+Markets 7416-7424 in B: `7F 34 05`, `7F 34 07`, shown 150 and 210 frames). The script waits on both with the same
+opcode 0x23. Every message opcode (0x1D, 0x2B, 0x48, 0x49, 0xB0) looks its text up through
+`GetEventMessage(1, number)`, a table of lookup functions found by
+`8B 4C 24 04 8B 04 8D [table] 85 C0 74 10 83 F9 0B 7D 0B 8B 4C 24 08 51 FF D0 83 C4 04 C3`; entry 1 begins
+`mov eax, [esp+4]; mov ecx, [file]` and `file` holds a pointer to the event message file loaded for the zone, already
+decoded: a length word, then one offset per message from the end of that word (count = (first offset - 4) / 4), then
+the texts. bootleg reads the shown message's text there once per message: `7F 34` and no `7F 31` is `showing`,
+anything else with the state at 1 is `prompt`. Checked against the game's own message files (`ROM/25/44.DAT` for
+zone 235, XOR 0x80) and live during B.
 
 The choice's text: the open-choice opcode 0x24 copies it from a buffer found by
 `6A 05 8B CD 89 44 24 28 BE [buffer] 8D 7C 24 2C`: the title, 0x0B, then the rows separated by 0x07, with 0x7F starting
@@ -136,16 +151,19 @@ frames advanced per 60 Hz frame. The client's clip update adds frame delay times
 end, decrements the plays left (+0x2C) or wraps. A looping clip reports frame count / rate; a clip that plays once
 reports (frame count - position on its first frame) / rate.
 
-**When a clip starts.** A routine's clips come from its schedule (below, "Routines and effects"), and the client
+**When a clip starts.** A routine's clips come from its schedule (below, "Routines"), and the client
 blends into each: the new entry reaches the slot's +0x08 only once its blend-in is over, with its frame position
 already advanced by the blend's length (ta00 shows up 10 ticks after `tlk0` starts, at position 1.5 with 0.15 frames
 per tick). During the blend nothing near the actor, model or slot points to it (the trace's dumps of the model's first
 0x400 bytes, the actor's first 0x800 and the slot's objects never held its address). The entry's float at +0x18 is
-1 / its blend-in (0.1, 0.05). So bootleg takes a routine's clips from the schedule when the routine starts: each motion
+1 / its blend-in (0.1, 0.05). Each reaches the slot as a new entry, so a clip reported early has arrived once the
+slot holds a different entry under its name; an idle restarting after a step that played the same clip (a turn's
+240-tick `idl0` step) shares the name with the finished entry it replaces. So bootleg takes a routine's clips from the schedule when the routine starts: each motion
 step is reported as a clip start on the frame its step starts, `blend_in` from the step, and a clip that later shows
 up in the slot under that name is the same clip. The idle after a gesture: the model's idle motion is not read; the
-clip the actor looped with no routine before (`idl0`) is reported as starting on the frame the gesture's last step
-has played its whole length (its blend from the gesture begins there), `blend_in` the last step's blend-out, or
+clip the actor looped with no routine before (`idl0`), with the cycle read from the slot when the actor was first
+followed (a routine step's duration is how long the step plays the clip, not its cycle: `@tl0`'s `idl0` step is 240
+against a 93-tick cycle), is reported as starting on the frame the gesture's last step has played its whole length (its blend from the gesture begins there), `blend_in` the last step's blend-out, or
 else the schedule's idle-blend record. The same goes for any clip a routine played that reaches its end with no step
 of a routine left to come (B: `pas0` during `ten0`, whose idle's blend began within a frame of `pas0` finishing).
 A clip no schedule announced (walking when an actor starts moving, its idle when it stops or after a talking loop) is
@@ -157,7 +175,7 @@ slot's own entry doesn't change. Walking reaches the slot exactly 8 frames after
 37 cases in B, so its blend begins with the move, but not in the others. A schedule clip that hasn't reached the slot
 within its blend-in plus 20 ticks gives way to whatever the slot shows.
 
-**Routines and effects.** An actor's tasks are a list at actor +0x68, linked through +0x2C; each list node sits at
+**Routines.** An actor's tasks are a list at actor +0x68, linked through +0x2C; each list node sits at
 +0x34 inside its task object. Tasks of class `CMoSchedularTask` are running schedulers. A scheduler task's +0x80
 points to a handle whose first word is the schedule resource it runs (the task's initialiser,
 `FFXiMain.dll+0x573E0`, copies the handle from the resource's +0x14 and divides by the resource's +0x7C when it
@@ -174,10 +192,12 @@ words pad. Seen: type 0 (1 or 2 words, start and end markers), type 1 (2 words),
 +0x08: 10.0 in `oro1`, the blend into the idle). Steps play one after another; their durations add up to the length
 (tlk0: `ta0?` 53 + `tlk?` 186 = 239; oro0: `or0?` 72 + `or1?` 112 = 184; oro1: `or2?` 96; dis0: `dis?` 93, blend-in
 and blend-out 20). Read from the game's own files first (`ROM/70/114.DAT` and others hold type-7 chunks named
-`tlk0`, `thk1`, `pas0`; the same bytes are in memory), then from Gondebaud's schedules live. A task whose name matches an effect the event script
-started in the last 60 frames (opcode 0x45, load and start a scheduler on two entities, 4cc in operand 11) is an
-effect; any other is a routine. A load-routine opcode (0x5B, 0x66) that is still loading is reported as pending, with
-the routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
+`tlk0`, `thk1`, `pas0`; the same bytes are in memory), then from Gondebaud's schedules live. Every scheduler task is a
+routine, the ones the script starts by name with 0x45 (load and start a scheduler on two entities, 4cc in operand 11)
+included: scene schedules `s000`-`s028`, fades, `ovl1`. An earlier build reported those as effects and let them go
+after 2 s; the spec's routine is the named sequence the script asks for. A load-routine opcode (0x5B, 0x66, and 0x45,
+which usually starts its task in the same update) whose routine hasn't started is reported as pending, with the
+routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
 
 An earlier build named a routine by entity +0x1EC (the 4cc of the action the entity was last told to perform) and
 its length from +0x94 + +0x98 (elapsed and remaining time of the scheduler's current step). Both were wrong for some
@@ -192,11 +212,16 @@ and +0x7C are. Checked: the fades `fdo1`/`fdi1` report 60, matching the 60-frame
 in A, `oro1` 96, `oro0` 184, `tlk0` 239, `dis0` 93 against 98, 186, 242 and 96 between their start and end rows (the
 end is seen on the update after the last frame, and frames are 2 ticks).
 
-**Fades.** Screen fades are effects the event script starts by name: `fdo?` fades out, `fdi?` fades in (seen: `fdo1`,
-`fdo2`, `fdi1`, `fdi2`, started on the event's main actor). While such an effect runs, `fade` is `out` or `in`. Checked against the
+**Fades.** Screen fades are routines the event script starts by name: `fdo?` fades out, `fdi?` fades in (seen: `fdo1`,
+`fdo2`, `fdi1`, `fdi2`, started on the event's main actor). While such a routine runs, `fade` is `out` or `in`. Checked against the
 video's brightness (docs/verification.md).
 
-**Movement.** An event actor whose position or heading changes between frames is `moving`.
+**Movement.** An event actor whose position or heading (actor +0x34) changes between frames is `moving`. A turn sets
+that heading to where the turn ends in one update; the heading drawn is a float at skeleton actor +0x620 (repeated at
++0x68C), which eases toward it, closing about a quarter of the gap per frame at 30 fps. The actor is also `moving`
+while the two differ by more than 2 degrees: a quarter turn is listed for about 13 frames. Found by watching
+Gondebaud's and the player's actor objects every frame through their turns at the start of event 3504 (dev plugin),
+and checked against the video.
 
 **Camera.** The camera is read from Direct3D rather than client memory: the view transform the game last set
 (`GetTransform(D3DTS_VIEW)` at Present) changes between frames while the camera moves.

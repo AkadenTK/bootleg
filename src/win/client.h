@@ -20,7 +20,10 @@ constexpr uint32_t kLocalPlayer = 0x0D; // spawn flags of the local player
 
 namespace actor {
 constexpr uint32_t kModel = 0x6B8;   // the skeleton actor's model
-constexpr uint32_t kPosition = 0x34; // floats: x, y, z, w, then rotation x, y, z, as drawn (scripted moves change it)
+constexpr uint32_t kPosition = 0x34; // floats: x, y, z, w, then rotation x, y, z (scripted moves change it); a turn
+                                     // sets the heading (rotation y) to where it ends at once
+constexpr uint32_t kDrawnHeading = 0x620; // skeleton actor: float, the heading drawn, easing toward rotation y
+constexpr const char* kSkeletonClass = "CXiSkeletonActor";
 constexpr uint32_t kTasks = 0x68;    // list of tasks running on the actor
 constexpr uint32_t kTaskNext = 0x2C; // next node in that list
 constexpr uint32_t kTaskNode = 0x34; // where the list node sits inside its task object
@@ -30,7 +33,7 @@ constexpr uint32_t kTaskSpeed = 0x9C;    // scheduler task: float, schedule fram
 } // namespace actor
 
 namespace schedule {
-// A schedule resource from the game data: what a routine or effect plays, start to end.
+// A schedule resource from the game data: what a routine plays, start to end.
 constexpr uint32_t kName = 0x20;   // 4 characters
 constexpr uint32_t kLength = 0x7C; // uint32, its whole length in 60 Hz frames
 constexpr uint32_t kFirstRecord = 0x70; // -> its first record
@@ -97,6 +100,7 @@ struct Addresses {
     uintptr_t query_open = 0;   // u8, choice window open
     uintptr_t query_window = 0; // pointer to the choice window object
     uintptr_t query_text = 0;   // the choice's text: title, 0x0B, rows separated by 0x07
+    uintptr_t event_messages = 0; // pointer to the loaded event message file the message opcodes print from
     uintptr_t actors = 0;       // table of entity pointers by target index
     uintptr_t zone_obj = 0;     // pointer to the zone object
     uint32_t zone_offset = 0;   // u16 zone id inside it
@@ -115,9 +119,6 @@ bool find(Addresses& out, std::string& missing);
 // The opcode that opens a choice.
 constexpr uint16_t kChoiceOpcode = 0x24;
 
-// The opcode that loads and starts a scheduled effect on two entities.
-constexpr uint16_t kStartEffectOpcode = 0x45;
-
 // One opcode the event VM was about to execute.
 struct OpcodeRecord {
     uintptr_t vm = 0;      // the event VM block
@@ -125,7 +126,7 @@ struct OpcodeRecord {
     uint16_t opcode = 0;
     uint16_t exec = 0;     // execution pointer
     int32_t message = -1;  // for opcodes that print a message: its number
-    uint32_t action = 0;   // for opcodes that start a routine or scheduled effect: its 4cc
+    uint32_t action = 0;   // for opcodes that start a routine: its 4cc
     int64_t hidden_rows = -1; // for the open-choice opcode: bit N set hides row N
 };
 

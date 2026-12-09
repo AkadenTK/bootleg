@@ -1,6 +1,7 @@
 #include "core/gate.h"
 
 #include <algorithm>
+#include <vector>
 
 #include "core/json.h"
 
@@ -18,15 +19,19 @@ GateResult Gate::update(const Observation& obs) {
     // end or its loops. Forget it, or it would hold every prompt of the next event.
     if (!in_event) items_.clear();
 
-    // An end for something that also started this frame (it started and finished within one update) applies
-    // after the start; every other end applies first, so a routine replaced by another is gone before it starts.
-    auto started_now = [&](const End& e) {
+    // An end for something that also started this frame and wasn't running before (it started and finished within
+    // one update) applies after the start. Every other end applies first: a routine replaced by another is gone
+    // before it starts, and a step that ends as a clip of the same name restarts (an idle after a step that played
+    // it) ends the step, not the restart.
+    std::vector<bool> after(obs.ends.size(), false);
+    for (size_t i = 0; i < obs.ends.size(); ++i) {
+        const End& e = obs.ends[i];
+        const Key key{e.entity, int(e.kind), e.name};
         for (const Start& s : obs.starts)
-            if (s.entity == e.entity && s.kind == e.kind && s.name == e.name) return true;
-        return false;
-    };
-    for (const End& e : obs.ends)
-        if (!started_now(e)) items_.erase(Key{e.entity, int(e.kind), e.name});
+            if (s.entity == e.entity && s.kind == e.kind && s.name == e.name) after[i] = !items_.count(key);
+    }
+    for (size_t i = 0; i < obs.ends.size(); ++i)
+        if (!after[i]) items_.erase(Key{obs.ends[i].entity, int(obs.ends[i].kind), obs.ends[i].name});
     for (const Start& s : obs.starts) {
         Item item;
         item.kind = s.kind;
@@ -36,8 +41,8 @@ GateResult Gate::update(const Observation& obs) {
         item.in_event = in_event;
         items_[Key{s.entity, int(s.kind), s.name}] = item;
     }
-    for (const End& e : obs.ends)
-        if (started_now(e)) items_.erase(Key{e.entity, int(e.kind), e.name});
+    for (size_t i = 0; i < obs.ends.size(); ++i)
+        if (after[i]) items_.erase(Key{obs.ends[i].entity, int(obs.ends[i].kind), obs.ends[i].name});
     for (const Loop& l : obs.loops) {
         auto it = items_.find(Key{l.entity, int(Kind::Clip), l.name});
         if (it == items_.end()) continue;

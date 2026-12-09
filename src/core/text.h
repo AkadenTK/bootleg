@@ -15,4 +15,8 @@ using DecodePair = uint32_t (*)(uint8_t lead, uint8_t trail);
 // codes first. A character with no Unicode equivalent becomes U+FFFD.
 std::string game_text_utf8(std::string_view text, DecodePair decode);
 
+// Whether an event message, as the game's message file holds it, closes by itself: it carries the timed close code
+// (0x7F 0x34, then the seconds) and no prompt code (0x7F 0x31, which waits for the player).
+bool closes_by_itself(std::string_view message);
+
 } // namespace bootleg

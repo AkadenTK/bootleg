@@ -59,3 +59,16 @@ TEST(text_unknown) {
     CHECK_EQ(utf8("[\xef\x1f/\xef ]"), std::string("[\xEF\xBF\xBD/\xEF\xBF\xBD]"));
     CHECK_EQ(utf8("a\x81"), std::string("a\xEF\xBF\xBD"));
 }
+
+// Event messages as the game's message files hold them (Bastok Markets 7416 and 7425, Southern San d'Oria 15622).
+TEST(text_timed_message_closes_by_itself) {
+    using namespace std::string_view_literals;
+    CHECK(closes_by_itself("In the Gustaberg Mountains of\x07Southern Quon lies the industrial Republic of Bastok.\x7f" "4\x05\x00\x07"sv));
+    CHECK(!closes_by_itself("Hey, Gwill!\x07Is it true? You really saw Captain Volker!?\x7f" "1\x00\x07"sv));
+    CHECK(!closes_by_itself("I, Gondebaud, am an esteemed member of the storied Jeuno Institute.\x7f" "1\x00\x07"sv));
+    // A page that waits for the player before a timed one still waits.
+    CHECK(!closes_by_itself("First page.\x7f" "1\x07Second page.\x7f" "4\x05\x00\x07"sv));
+    // No code at all: the message state decides, as before.
+    CHECK(!closes_by_itself("Plain."sv));
+    CHECK(!closes_by_itself(""sv));
+}

@@ -8,7 +8,7 @@ part was checked is in [`docs/verification.md`](docs/verification.md).
 For every run it writes:
 
 - `video.mkv`: one video frame per presented frame, every frame a keyframe, with the present times as timestamps;
-- `timeline.jsonl`: one JSON row per frame (event clock, routines, clips and effects starting, ending and looping on
+- `timeline.jsonl`: one JSON row per frame (event clock, routines and clips starting, ending and looping on
   the event's actors, camera, scripted movement, dialog state, the advance gate and presses);
 - `run.json`: a summary of the run.
 
@@ -94,12 +94,14 @@ after the run ends, from the encoded buffer, which takes a few seconds per minut
 An event already running when bootleg is loaded is not recorded: its start has passed.
 
 **Advancing.** bootleg presses only to advance the running event's message or to answer its choice, and only while an
-event runs. It presses Enter through the game's normal keyboard input, and for a choice first moves the cursor with
-the arrow keys to the chosen row. In gated mode it presses when everything on screen has settled: the routines running on the
-event's actors (ended), their clips (a clip that plays once when it ends; a looping clip, including an idle that
-restarts after a gesture, once it has played for at least one cycle and 2 seconds), effects started during the event
-(ended, or running for 2 s), anything the event has asked for that has not started yet, the camera, scripted
-movement, and screen fades. It waits `hold` frames after the gate opens, then presses. If the gate
+event runs, and only on a message that waits for the player: text that closes by itself (the narration in Bastok's
+introduction) is reported as `showing` and never pressed. It presses Enter through the game's normal keyboard input,
+and for a choice first moves the cursor with the arrow keys to the chosen row. In gated mode it presses when
+everything on screen has settled: the routines running on the event's actors (ended; this includes the scene
+sequences and fades the script starts by name), their clips (a clip that plays once when it ends; a looping clip,
+including an idle that restarts after a gesture, once it has played for at least one cycle and 2 seconds counted
+from that restart), anything the event has asked for that has not started yet, the camera, scripted movement
+(walking, and turning until the actor faces its new heading), and screen fades. It waits `hold` frames after the gate opens, then presses. If the gate
 stays closed for 30 s (900 frames) it presses anyway and marks the press as forced. A choice with no answer left waits
 for `choose N`; those frames are marked as a pause in the timeline. If a press does not move the dialog on, it is
 repeated after 2 s.
@@ -131,5 +133,7 @@ was cut short by `disarm`, and the video file or the reason it failed.
 
 - Game text (choice `options`, entity names) is converted to UTF-8. The few symbols the game draws as icons (the
   element icons) have no Unicode character and come out as U+FFFD.
+- `effect` is never reported: every named sequence bootleg sees on an actor is a routine, and visual effects that no
+  routine starts (particles on their own) are not detected.
 - The Windower 4 addon was run in game once, under a software-rendered display; see `docs/verification.md`.
 - `docs/verification.md` lists which timeline fields were checked and how far each can be trusted.

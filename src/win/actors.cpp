@@ -20,6 +20,18 @@ std::string fourcc(const uint8_t* p) {
 }
 
 constexpr float kMoveEpsilon = 0.0005f;
+// A turn eases the drawn heading toward the new one; the actor is turning while the two differ by more than this
+// (2 degrees: a quarter turn takes about 13 frames to get there at 30 fps).
+constexpr float kTurnEpsilon = 0.035f;
+
+// The difference between two headings in radians, wrapped to [-pi, pi].
+float heading_gap(float a, float b) {
+    constexpr float kPi = 3.14159265f;
+    float d = std::fmod(a - b, 2 * kPi);
+    if (d > kPi) d -= 2 * kPi;
+    if (d < -kPi) d += 2 * kPi;
+    return d;
+}
 
 // A clip's length in 60 Hz frames (client.h, `motion`): for a looping clip one cycle, its frame count over the
 // frames it advances per 60 Hz frame; for a clip that plays once, the time from the frame it started to its end (it
@@ -54,12 +66,18 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
         update_routines(id, a, e, inserted, obs);
         update_clip(id, a, e, inserted, obs);
 
-        // Where the actor is drawn: an event moves and turns the actor, not the entity's server position.
+        // Where the actor is: an event moves and turns the actor, not the entity's server position. A turn sets the
+        // heading at once and then eases the drawn heading toward it, so the actor turns until the two meet.
         float pos[7] = {};
         const uintptr_t actor = read<uintptr_t>(e + client::entity::kActor);
         if (actor) client::read_bytes(actor + client::actor::kPosition, pos, sizeof pos);
         bool moved = false;
         for (int k : {0, 1, 2, 4, 5, 6}) moved = moved || std::fabs(pos[k] - a.pose[k]) > kMoveEpsilon;
+        if (actor && is_skeleton(actor)) {
+            const float drawn = read<float>(actor + client::actor::kDrawnHeading);
+            if (std::isfinite(drawn) && std::isfinite(pos[5]) && std::fabs(heading_gap(drawn, pos[5])) > kTurnEpsilon)
+                moved = true;
+        }
         if (!inserted && moved) obs.moving.push_back(id);
         std::memcpy(a.pose, pos, sizeof pos);
         a.seen = frame_;
@@ -69,6 +87,13 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
         if (it->second.seen != frame_) it = actors_.erase(it);
         else ++it;
     }
+}
+
+bool ActorTracker::is_skeleton(uintptr_t actor) {
+    const uintptr_t vt = read<uintptr_t>(actor);
+    auto [it, inserted] = skeleton_vtables_.try_emplace(vt, false);
+    if (inserted) it->second = client::is_kind_of(actor, client::actor::kSkeletonClass);
+    return it->second;
 }
 
 void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& routine, int length, Observation& obs) {
@@ -91,8 +116,11 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     obs.starts.push_back(s);
     c.started = tick_;
     c.routine = routine;
+    // A clip reported before it reaches the slot replaces the entry the slot holds now; it has reached the slot
+    // once the slot holds another entry under its name (an idle restarting after a step that played the same
+    // clip has the same name as the entry it replaces).
+    if (!c.seen) c.entry = was.entry;
     a.clip = c;
-    if (c.name == a.idle && length > 0) a.idle_length = length;
 }
 
 void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
@@ -106,6 +134,7 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
     if (!queue || !client::read_bytes(queue, raw, sizeof raw)) return;
 
     Clip now;
+    now.entry = queue;
     now.name = fourcc(raw + client::motion::kName);
     std::memcpy(&now.time, raw + client::motion::kTime, 4);
     uint32_t mode;
@@ -123,15 +152,19 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
         return;
     }
     if (!was.seen) {
-        if (now.name == was.name) {
+        // Still blending in, unless it has been far too long: then the slot is right after all.
+        const bool overdue = tick_ - was.started > std::max(was.blend_in, 10) + 20;
+        if (now.name == was.name && (queue != was.entry || overdue)) {
             was.seen = true; // its blend-in is over
+            was.entry = queue;
             was.time = now.time;
             was.finished = now.finished;
+            // The idle's cycle, when it wasn't known: a routine's steps give only how long they play it.
+            if (now.loops && was.name == a.idle && a.idle_length < 0) a.idle_length = clip_length(queue, raw, true, now.time);
             if (was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Finished});
             return;
         }
-        // Still blending in, unless it has been far too long: then the slot is right after all.
-        if (tick_ - was.started <= std::max(was.blend_in, 10) + 20) return;
+        if (!overdue) return;
     }
     if (now.name != was.name) {
         // A clip no schedule reported (or one that never came): reported now, after its blend-in.
@@ -171,6 +204,7 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
         ++was.cycles;
         obs.loops.push_back({id, now.name, was.cycles});
     }
+    was.entry = queue;
     was.time = now.time;
     was.finished = now.finished;
     was.loops = now.loops;
@@ -222,9 +256,9 @@ void ActorTracker::read_schedule(uintptr_t schedule, Task& t) {
 }
 
 void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
-    // Routines and effects running on the actor: the scheduler tasks in its task list, each running a schedule that
-    // carries its name and whole length (client.h, `actor` and `schedule`). A task whose name the script just
-    // started as an effect is that effect; any other one is a routine.
+    // Routines running on the actor: the scheduler tasks in its task list, each running a schedule that carries its
+    // name and whole length (client.h, `actor` and `schedule`). Every one is a routine, the ones the script starts by
+    // name included (scene schedules, fades): the spec's routine is the named sequence the script asks for.
     std::map<uintptr_t, Task> now;
     const uintptr_t actor = read<uintptr_t>(entity + client::entity::kActor);
     uintptr_t node = actor ? read<uintptr_t>(actor + client::actor::kTasks) : 0;
@@ -252,12 +286,6 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
             if (frames > 0 && frames < 1000000) t.length = int(std::lround(frames / t.speed));
             read_schedule(schedule, t);
         }
-        for (auto e = effect_names_.begin(); e != effect_names_.end(); ++e)
-            if (e->name == t.name) {
-                t.kind = Kind::Effect;
-                effect_names_.erase(e);
-                break;
-            }
         // A routine already running when the actor became an event actor: where it is is unknown, so none of its
         // steps are reported.
         if (first) {
@@ -270,7 +298,7 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
     if (!first) {
         for (const auto& [task, t] : a.tasks)
             if (!now.count(task)) {
-                obs.ends.push_back({id, t.kind, t.name, EndWhy::Finished});
+                obs.ends.push_back({id, Kind::Routine, t.name, EndWhy::Finished});
                 ended.push_back(t);
             }
         for (const auto& [task, t] : now) {
@@ -278,18 +306,17 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
             Start s;
             s.entity = id;
             s.entity_name = a.name;
-            s.kind = t.kind;
+            s.kind = Kind::Routine;
             s.name = t.name;
             if (t.length >= 0) s.length = t.length;
             obs.starts.push_back(s);
-            if (t.kind == Kind::Routine) a.latest_routine = t.name;
+            a.latest_routine = t.name;
         }
     }
 
     // A routine's clips start when their steps start: the frame the blend into them begins.
     bool clip_started = false;
     for (auto& [task, t] : now) {
-        if (t.kind != Kind::Routine) continue;
         const double into = (double(tick_) - t.start_tick) * t.speed;
         while (t.next_step < t.steps.size() && t.steps[t.next_step].start <= into + 0.5) {
             const Step& st = t.steps[t.next_step++];
@@ -306,7 +333,7 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
     }
     // When a gesture's last step has played its whole length, the actor blends back into its idle: from that frame.
     auto back_to_idle = [&](Task& t) {
-        if (clip_started || t.idle_started || t.kind != Kind::Routine || t.steps.empty() || t.next_step < t.steps.size()) return;
+        if (clip_started || t.idle_started || t.steps.empty() || t.next_step < t.steps.size()) return;
         const Step& last = t.steps.back();
         if (!last.once || a.clip.name != last.clip || a.idle.empty() || a.clip.end_tick < 0 || tick_ < a.clip.end_tick) return;
         t.idle_started = true;
@@ -321,21 +348,13 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
     for (auto& [task, t] : now) back_to_idle(t);
     for (Task& t : ended) back_to_idle(t);
 
-    bool routine_running = false;
     for (const auto& [task, t] : now) {
-        routine_running = routine_running || t.kind == Kind::Routine;
-        // A screen fade is an effect; its name says which way (docs/INTERNALS.md, "Fades").
-        if (t.kind == Kind::Effect && t.name.compare(0, 3, "fdo") == 0) obs.fade = Fade::Out;
-        if (t.kind == Kind::Effect && t.name.compare(0, 3, "fdi") == 0 && obs.fade == Fade::None) obs.fade = Fade::In;
+        // A screen fade is a routine the script starts; its name says which way (docs/INTERNALS.md, "Fades").
+        if (t.name.compare(0, 3, "fdo") == 0) obs.fade = Fade::Out;
+        if (t.name.compare(0, 3, "fdi") == 0 && obs.fade == Fade::None) obs.fade = Fade::In;
     }
-    if (!routine_running) a.latest_routine.clear();
+    if (now.empty()) a.latest_routine.clear();
     a.tasks = std::move(now);
-}
-
-void ActorTracker::effects_started(const std::vector<std::string>& names) {
-    for (const std::string& n : names) effect_names_.push_back({n, frame_});
-    // A started effect that never showed up as a task on an event actor is dropped after two seconds.
-    while (!effect_names_.empty() && frame_ - effect_names_.front().frame > 60) effect_names_.pop_front();
 }
 
 } // namespace bootleg::win

@@ -63,4 +63,16 @@ std::string game_text_utf8(std::string_view text, DecodePair decode) {
     return out;
 }
 
+bool closes_by_itself(std::string_view message) {
+    // 0x7F starts every control code and is never the second byte of a Shift-JIS pair.
+    bool timed = false;
+    for (size_t i = 0; i + 1 < message.size(); ++i) {
+        if (message[i] != 0x7F) continue;
+        if (message[i + 1] == 0x31) return false;
+        if (message[i + 1] == 0x34) timed = true;
+        ++i;
+    }
+    return timed;
+}
+
 } // namespace bootleg

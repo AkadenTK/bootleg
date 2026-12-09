@@ -58,6 +58,10 @@ private:
     int64_t message_ = -1;
     int64_t hidden_rows_ = 0;
     std::vector<std::string> choice_options() const;
+    // Whether the event message `message` closes by itself instead of waiting for the player (read from the loaded
+    // message file once per message).
+    bool closes_by_itself(int64_t message);
+    std::pair<int64_t, bool> timed_message_{-1, false};
     std::optional<uint32_t> saved_divisor_;
     ActorTracker actors_;
 
