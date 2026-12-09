@@ -25,6 +25,8 @@ constexpr uint32_t kTasks = 0x68;    // list of tasks running on the actor
 constexpr uint32_t kTaskNext = 0x2C; // next node in that list
 constexpr uint32_t kTaskNode = 0x34; // where the list node sits inside its task object
 constexpr const char* kSchedulerClass = "CMoSchedularTask";
+constexpr uint32_t kTaskElapsed = 0x94;   // float, 60 Hz frames into the scheduler's current stage
+constexpr uint32_t kTaskRemaining = 0x98; // float, 60 Hz frames left in it
 } // namespace actor
 
 namespace model {
@@ -40,7 +42,12 @@ constexpr uint32_t kLayer = 0x08; // the next motion layered on the same part (b
 constexpr uint32_t kName = 0x30;  // 4 characters
 constexpr uint32_t kTime = 0x24;  // float frame position
 constexpr uint32_t kSpeed = 0x28; // float
-constexpr uint32_t kMode = 0x2C;  // u32: 0 looping, 1 playing once, kFinished when a played-once motion ended
+constexpr uint32_t kMode = 0x2C;  // plays left: 0 looping forever, N more times, kFinished once the last one ended
+constexpr uint32_t kResource = 0x34; // -> pointer to the motion's header
+constexpr uint32_t kEndFrame = 0x38; // float: when above 0, the frame it stops at instead of the last one
+constexpr uint32_t kFrameCount = 0x34; // in the header: i16 frames
+constexpr uint32_t kRate = 0x36;       // in the header: float frames per 30 fps frame
+constexpr float kRateScale = 0.5f;     // ... so frames per 60 Hz frame = rate * 0.5 * speed
 constexpr uint32_t kLooping = 0;
 constexpr uint32_t kFinished = 0xFFFFFFFF;
 } // namespace motion
@@ -72,16 +79,27 @@ struct Addresses {
     uintptr_t mess_open = 0;    // u8, message window state
     uintptr_t query_open = 0;   // u8, choice window open
     uintptr_t query_window = 0; // pointer to the choice window object
+    uintptr_t query_text = 0;   // the choice's text: title, 0x0B, rows separated by 0x07
     uintptr_t actors = 0;       // table of entity pointers by target index
     uintptr_t zone_obj = 0;     // pointer to the zone object
     uint32_t zone_offset = 0;   // u16 zone id inside it
     uintptr_t dispatch = 0;     // the event VM's opcode dispatcher (hooked)
     uintptr_t operand = 0;      // reads an opcode operand, resolving work variables
     uintptr_t code = 0;         // reads a 4-byte opcode operand
+    uintptr_t dx = 0;           // pointer to the client's Direct3D wrapper; its +8 is the device the client presents with
 };
+
+// The Direct3D 8 device the client renders with (the host's wrapper of it, when the host wraps it), or 0.
+uintptr_t game_device(const Addresses& a);
 
 // Finds every address. On failure `missing` names what wasn't found.
 bool find(Addresses& out, std::string& missing);
+
+// The opcode that opens a choice.
+constexpr uint16_t kChoiceOpcode = 0x24;
+
+// The opcode that loads and starts a scheduled effect on two entities.
+constexpr uint16_t kStartEffectOpcode = 0x45;
 
 // One opcode the event VM was about to execute.
 struct OpcodeRecord {
@@ -90,7 +108,8 @@ struct OpcodeRecord {
     uint16_t opcode = 0;
     uint16_t exec = 0;     // execution pointer
     int32_t message = -1;  // for opcodes that print a message: its number
-    uint32_t action = 0;   // for opcodes that load and start an action: its 4cc
+    uint32_t action = 0;   // for opcodes that start a routine or scheduled effect: its 4cc
+    int64_t hidden_rows = -1; // for the open-choice opcode: bit N set hides row N
 };
 
 // The class name the client gives an object, or "" when it has none.

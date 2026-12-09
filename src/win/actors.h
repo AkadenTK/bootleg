@@ -2,6 +2,7 @@
 // moves. Turns what changed since the last frame into the timeline's starts, ends, loops and moving lists.
 #pragma once
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -14,9 +15,22 @@ class ActorTracker {
 public:
     // `entities` are the client's entity objects of this frame's event actors (empty outside an event).
     void update(const std::vector<uintptr_t>& entities, Observation& obs);
-    void clear() { actors_.clear(); }
+    void clear() {
+        actors_.clear();
+        effect_names_.clear();
+    }
+    // Names of effects the event script started this frame, before update().
+    void effects_started(const std::vector<std::string>& names);
 
 private:
+    struct Task {
+        Kind kind;
+        std::string name;
+    };
+    struct EffectName {
+        std::string name;
+        uint32_t frame;
+    };
     struct Clip {
         std::string name;
         float time = 0;
@@ -27,8 +41,9 @@ private:
     struct Actor {
         std::string name;
         Clip clip;
-        std::map<uintptr_t, std::string> actions; // routine task -> its name
-        std::string latest_routine;               // the last routine that started and is still running
+        std::map<uintptr_t, Task> tasks; // running routines and effects
+        std::string last_action;         // the routine the entity last began
+        std::string latest_routine;      // the last routine that started and is still running
         float pose[7] = {}; // drawn position and rotation
         uint32_t seen = 0;
     };
@@ -39,6 +54,7 @@ private:
     std::map<uint32_t, Actor> actors_;
     uint32_t frame_ = 0;
     std::map<uintptr_t, bool> scheduler_vtables_;
+    std::deque<EffectName> effect_names_;
 };
 
 } // namespace bootleg::win

@@ -1,7 +1,7 @@
 # bootleg
 
 Frame-accurate cutscene capture for the retail FINAL FANTASY XI client, as a plugin for Ashita v4 and an addon for
-Windower 4 (the Windower build compiles but has not been run in game yet). It records events (cutscenes and NPC conversations) frame by frame and advances their dialog for you once
+Windower 4. It records events (cutscenes and NPC conversations) frame by frame and advances their dialog for you once
 everything on screen has settled. What it records, and how, is defined in [`docs/spec.md`](docs/spec.md); how each
 part was checked is in [`docs/verification.md`](docs/verification.md).
 
@@ -22,9 +22,10 @@ bootleg is released under the MIT licence (`LICENSE`).
 - Ashita v4 (plugin interface 4.30) and the retail client.
 - `ffmpeg.exe` for Windows, supplied by you (not bundled). A build with libx264 is needed for the default
   near-lossless video; FFV1 is used for lossless video. Any recent build from a well-known source works.
-- Disk space: about 40 MB/s at 1080p near-lossless, about 50-60 MB/s lossless. The pre-roll buffer lives on disk in
+- Disk space: about 35 MB/s at 1080p near-lossless, about 54 MB/s lossless. The pre-roll buffer lives on disk in
   the output directory while capture is armed (a few seconds of video).
-- A machine with a few spare cores: ffmpeg encodes in real time while capture is armed.
+- A spare core: ffmpeg encodes in real time while capture is armed (about one core at 1080p near-lossless, three for
+  lossless).
 
 ## Build
 
@@ -51,8 +52,9 @@ that come with Ashita's SDK).
 3. In game: `/load bootleg`, then `/bootleg ffmpeg C:\path\to\ffmpeg.exe` once. Settings are saved in
    `config\bootleg\bootleg.txt` under the Ashita directory.
 
-Windower 4 (untested in game): copy `src/windower/addon/bootleg.lua` and `build/win/bootleg_native.dll` into
-`Windower\addons\bootleg\`, then `//lua load bootleg`. Commands are the same with `//bootleg`; settings and runs go
+Windower 4: copy `src/windower/addon/bootleg.lua` and `build/win/bootleg_native.dll` into
+`Windower\addons\bootleg\`, then `//lua load bootleg` (or add `lua load bootleg` to `Windower\scripts\init.txt`).
+The addon starts working once the game draws its first frame. Commands are the same with `//bootleg`; settings and runs go
 under `addons\bootleg\data`.
 
 ## Commands
@@ -75,7 +77,7 @@ All commands start with `/bootleg`.
 | `pre S`, `post S`, `grace S` | Seconds of video kept before an event's start (default 2), after the last event's end (default 2), and the gap within which a following event joins the same run (default 10). |
 | `out DIR` | Where run directories go (default `config\bootleg\runs` under the Ashita directory). |
 | `ffmpeg PATH` | Path to `ffmpeg.exe`. |
-| `video near` / `video lossless` | Near-lossless H.264 (all-intra, QP 6, 4:4:4; default) or lossless FFV1. |
+| `video near` / `video lossless` | Near-lossless H.264 (all-intra, QP 6, 4:4:4, x264 "ultrafast"; default) or lossless FFV1. |
 | `measure S` | Record the time between presented frames for S seconds and print a summary (armed or not); all intervals go to `config\bootleg\measure_<time>.txt`. |
 | `debug` | One line of diagnostic state. `debug trace [FILE]` writes a diagnostic line per frame until `debug trace off`. |
 | `help` | List the commands. |
@@ -127,8 +129,7 @@ was cut short by `disarm`, and the video file or the reason it failed.
 
 ## Limits
 
-- The Windower 4 addon has been built but not yet run in game (see `docs/verification.md`).
-- The `options` field of a choice (the rows' text) is not filled in.
-- Screen fades are not detected yet (`fade` is never written), and effects are not reported separately from routines.
-- Clip and routine `length` is left out.
+- Choice `options` hold only plain ASCII characters; other characters in a row are left out.
+- A routine's `length` is the length of its first stage, which is the whole routine for single gestures.
+- The Windower 4 addon was run in game once, under a software-rendered display; see `docs/verification.md`.
 - `docs/verification.md` lists which timeline fields were checked and how far each can be trusted.

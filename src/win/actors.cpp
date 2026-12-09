@@ -20,6 +20,22 @@ std::string fourcc(const uint8_t* p) {
 
 constexpr float kMoveEpsilon = 0.0005f;
 
+// A clip's length in 60 Hz frames (client.h, `motion`): for a looping clip one cycle, its frame count over the
+// frames it advances per 60 Hz frame; for a clip that plays once, the time from the frame it started to its end (it
+// starts a little way in). -1 when it can't be read.
+int clip_length(uintptr_t queue, const uint8_t* raw, bool loops, float now) {
+    const uintptr_t header = read<uintptr_t>(read<uintptr_t>(queue + client::motion::kResource));
+    if (!header) return -1;
+    float frames = float(read<int16_t>(header + client::motion::kFrameCount));
+    float end_frame, speed;
+    std::memcpy(&end_frame, raw + client::motion::kEndFrame, 4);
+    std::memcpy(&speed, raw + client::motion::kSpeed, 4);
+    if (end_frame > 0) frames = end_frame;
+    const float per_tick = read<float>(header + client::motion::kRate) * client::motion::kRateScale * speed;
+    if (!(per_tick > 0) || !(frames > 0)) return -1;
+    return int(std::lround((loops ? frames : frames - now) / per_tick));
+}
+
 } // namespace
 
 void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& obs) {
@@ -83,6 +99,7 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
         s.name = now.name;
         s.routine = a.latest_routine; // the routine running on the actor, if any, played it
         s.loops = now.loops;
+        s.length = clip_length(queue, raw, now.loops, now.time);
         obs.starts.push_back(s);
         was = now;
         if (now.finished) obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished});
@@ -101,9 +118,16 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
 }
 
 void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
-    // Routines running on the actor: the scheduler tasks in its task list (client.h, `actor`). A task carries no
-    // name of its own; it takes the routine name the entity holds when the task appears.
-    std::map<uintptr_t, std::string> now;
+    // Routines and effects running on the actor: the scheduler tasks in its task list (client.h, `actor`). A task
+    // carries no name of its own. One that appears as the entity's action changes is that routine; any other one is
+    // the effect the script started most recently.
+    char code[4] = {};
+    client::read_bytes(entity + client::entity::kLastAction, code, 4);
+    const std::string action = fourcc(reinterpret_cast<const uint8_t*>(code));
+    const bool action_changed = !first && action != a.last_action;
+    a.last_action = action;
+
+    std::map<uintptr_t, Task> now;
     const uintptr_t actor = read<uintptr_t>(entity + client::entity::kActor);
     uintptr_t node = actor ? read<uintptr_t>(actor + client::actor::kTasks) : 0;
     for (int n = 0; node && n < 32; ++n, node = read<uintptr_t>(node + client::actor::kTaskNext)) {
@@ -112,31 +136,48 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
         auto [it, inserted] = scheduler_vtables_.try_emplace(vt, false);
         if (inserted) it->second = client::is_kind_of(task, client::actor::kSchedulerClass);
         if (!it->second) continue;
-        auto known = a.actions.find(task);
-        if (known != a.actions.end()) {
+        auto known = a.tasks.find(task);
+        if (known != a.tasks.end()) {
             now.emplace(task, known->second);
+        } else if (action_changed || effect_names_.empty() || first) {
+            now.emplace(task, Task{Kind::Routine, action});
         } else {
-            uint8_t code[4];
-            client::read_bytes(entity + client::entity::kLastAction, code, 4);
-            now.emplace(task, fourcc(code));
+            now.emplace(task, Task{Kind::Effect, effect_names_.front().name});
+            effect_names_.pop_front();
         }
     }
     if (!first) {
-        for (const auto& [task, r] : a.actions)
-            if (!now.count(task)) obs.ends.push_back({id, Kind::Routine, r, EndWhy::Finished});
-        for (const auto& [task, r] : now) {
-            if (a.actions.count(task)) continue;
+        for (const auto& [task, t] : a.tasks)
+            if (!now.count(task)) obs.ends.push_back({id, t.kind, t.name, EndWhy::Finished});
+        for (const auto& [task, t] : now) {
+            if (a.tasks.count(task)) continue;
             Start s;
             s.entity = id;
             s.entity_name = a.name;
-            s.kind = Kind::Routine;
-            s.name = r;
+            s.kind = t.kind;
+            s.name = t.name;
+            // The scheduler's current stage: time elapsed plus time left, in 60 Hz frames.
+            const float total = read<float>(task + client::actor::kTaskElapsed) + read<float>(task + client::actor::kTaskRemaining);
+            if (total > 0 && total < 100000) s.length = int(std::lround(total));
             obs.starts.push_back(s);
-            a.latest_routine = r;
+            if (t.kind == Kind::Routine) a.latest_routine = t.name;
         }
     }
-    if (now.empty()) a.latest_routine.clear();
-    a.actions = std::move(now);
+    bool routine_running = false;
+    for (const auto& [task, t] : now) {
+        routine_running = routine_running || t.kind == Kind::Routine;
+        // A screen fade is an effect; its name says which way (docs/INTERNALS.md, "Fades").
+        if (t.kind == Kind::Effect && t.name.compare(0, 3, "fdo") == 0) obs.fade = Fade::Out;
+        if (t.kind == Kind::Effect && t.name.compare(0, 3, "fdi") == 0 && obs.fade == Fade::None) obs.fade = Fade::In;
+    }
+    if (!routine_running) a.latest_routine.clear();
+    a.tasks = std::move(now);
+}
+
+void ActorTracker::effects_started(const std::vector<std::string>& names) {
+    for (const std::string& n : names) effect_names_.push_back({n, frame_});
+    // A started effect that never showed up as a task on an event actor is dropped after two seconds.
+    while (!effect_names_.empty() && frame_ - effect_names_.front().frame > 60) effect_names_.pop_front();
 }
 
 } // namespace bootleg::win

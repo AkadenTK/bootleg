@@ -40,6 +40,12 @@ rate divisor; the second `mov ecx, [imm32]` (+0x16) loads the address of a point
 The client's "frame delay" function (used by the wait opcodes) returns +0x28, clamped to at least 1.0. The event
 clock is the sum of +0x28 over the updates since tick 0.
 
+How the client sets +0x28 each update (its main loop, which also limits the frame rate): it reads its timer and,
+while the time since the last update is under divisor/60 s, sleeps 1 ms and reads again; the measured time in 60 Hz
+frames goes into a ring of the last four; +0x28 = floor(average of the four), raised to at least the divisor and
+capped at 20; +0x2C = that average before truncating (capped at 20). A separate pair (+0x38 whole frames, +0x3C the
+fraction) does carry the remainder, but the scripts don't use it. The 1 ms sleep explains the 34.0 ms achieved frame.
+
 ## Events
 
 The event-start packet handlers (0x032, 0x033, 0x034) store the event's zone, id and owner in globals and set an
@@ -80,10 +86,15 @@ From the wait-for-message opcode 0x23 (signature `0F BE 05 [message state] 56 83
   2 around and after a choice when no message is shown; 0 otherwise. `prompt` = 1.
 - the cancel byte (third store): set when the player cancels the event.
 
+The choice's text: the open-choice opcode 0x24 copies it from a buffer found by
+`6A 05 8B CD 89 44 24 28 BE [buffer] 8D 7C 24 2C`: the title, 0x0B, then the rows separated by 0x07, with 0x7F starting
+a two-byte control code. Its operand 5 (read in the hook) is a mask of rows the script hides; bootleg leaves those
+rows out of `options`.
+
 From the wait-for-choice opcode 0x25 (`A0 [open] 53 56 57 84 C0 8B F1 0F 84 ?? ?? ?? ?? 8B 0D [window]`): the
 choice-open byte and the pointer to the choice window. In the window: +0x24 the number of rows shown, +0x30 the cursor
-row (from 0, counting shown rows only). The rows' text (row nodes from +0x14, text at node +0x10) is stored in the
-UI's glyph encoding and isn't decoded yet.
+row (from 0, counting shown rows only). The window's own row text (row nodes from +0x14, text at node +0x10) is in the UI's
+glyph encoding; bootleg reads the source buffer instead.
 
 ## Entities and actors
 
@@ -106,14 +117,26 @@ skeleton part from +0x20, 0x14 apart; each slot's +0x08 is the motion queue entr
 +0x30 the DAT name (4 characters), +0x34 the motion resource. A clip is the set of entries on all parts; bootleg
 follows part 0 and reports its name: a new name is a start (and the old one, unless it had ended, ends `replaced`),
 mode 0xFFFFFFFF is an end `finished`, and a looping entry whose frame position goes backwards completed a cycle. A
-clip that starts while a routine runs on the actor names that routine. The motion's frame count isn't read yet, so
-`length` is left out.
+clip that starts while a routine runs on the actor names that routine. `length`: the motion header is `**(entry+0x34)`; its i16 at +0x34 is the frame count (overridden by the float end
+frame at entry +0x38 when that is above 0), and its float at +0x36 times 0.5 times the entry's speed (+0x28) is the
+frames advanced per 60 Hz frame. The client's clip update adds frame delay times that rate to the position and, at the
+end, decrements the plays left (+0x2C) or wraps. A looping clip reports frame count / rate; a clip that plays once
+reports (frame count - position on its first frame) / rate.
 
-**Routines.** An actor's tasks are a list at actor +0x68, linked through +0x2C; each list node sits at +0x34 inside
-its task object. Tasks of class `CMoSchedularTask` are the running routines (the client calls them actions; a gesture's
-task lasts until the idle restarts). A task holds no name, so bootleg names it from entity +0x1EC when it first
-appears, and ends it when it leaves the list. A load-routine opcode (0x5B, 0x66) that is still loading is reported as
-pending, with the routine's 4cc. Effects are also scheduler tasks and are not told apart from routines yet.
+**Routines and effects.** An actor's tasks are a list at actor +0x68, linked through +0x2C; each list node sits at
++0x34 inside its task object. Tasks of class `CMoSchedularTask` are running schedulers. A task holds no name. A task
+that appears in the update where entity +0x1EC (the action the entity was told to perform) changes is a routine, named
+by +0x1EC (a gesture's task lasts until the idle restarts). Any other new task is an effect, named by the most recent
+effect start the hook saw: opcode 0x45 (load and start a scheduler on two entities), whose 4cc is operand 11. Effect
+names wait up to 60 frames for their task. A load-routine opcode (0x5B, 0x66) that is still loading is reported as
+pending, with the routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
+
+`length`: a scheduler task holds its current stage's elapsed (+0x94) and remaining (+0x98) time as floats in 60 Hz
+frames; their sum when the task appears is reported.
+
+**Fades.** Screen fades are effects the event script starts by name: `fdo?` fades out, `fdi?` fades in (seen: `fdo2`,
+`fdi2`, started on the event's main actor). While such an effect runs, `fade` is `out` or `in`. Checked against the
+video's brightness (docs/verification.md).
 
 **Movement.** An event actor whose position or heading changes between frames is `moving`.
 
@@ -171,10 +194,14 @@ Lua functions it needs from `LuaCore.dll` (`src/windower/luacore.def`, `lua_api.
 incoming and outgoing chunks, and pulls chat lines each frame; Lua runs on its own thread, so commands are queued and
 run on the render thread at the next Present.
 
-Windower gives addons no Direct3D or input hooks, so the module installs its own: it creates a throwaway Direct3D 8
-device on a hidden window and a DirectInput 8 keyboard, takes their method tables (shared by every object of the
-same implementation, so also the game's), and replaces Present (slot 15), BeginScene (34) and the keyboard's
-GetDeviceState (9; only 256-byte reads, the keyboard's, are touched). The shared code (`win/host.h`) is created on the
+Windower gives addons no Direct3D or input hooks, so the module installs its own. The device: the client keeps its
+Direct3D wrapper in a global, found through the stub that jumps to the client's present function (signature
+`56 57 8B F9 BE 64 00 00 00 8B 47 08 6A 00 6A 00 6A 00 8B 08 6A 00 50 4E FF 51 3C`, stub `8B 0D [global] E9 [rel]`);
+the device is at wrapper +8 (under Ashita that is Ashita's wrapper of it). The module replaces Present (slot 15) and
+BeginScene (34) in that device's method table. Creating a throwaway device of our own instead makes Windower's hook
+fail the process (0xC0000409), so it doesn't. The keyboard: a throwaway DirectInput 8 keyboard of our own gives the
+method table every keyboard shares; GetDeviceState (9) is replaced, and only 256-byte reads (the keyboard's) are
+touched. The addon retries starting each frame until the device exists. The shared code (`win/host.h`) is created on the
 first Present with the device it was called with, and destroyed on the render thread before the methods are put back
 when the addon unloads.
 

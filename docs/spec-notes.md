@@ -32,17 +32,12 @@ which section it concerns.
 
 ## Questions and proposed changes
 
-1. **`length`** ("Timeline", `starts`). bootleg leaves `length` out for now. Looping clips are timed by measuring their
-   first cycle, which the gate rule allows.
-2. **Clock steps** ("Frame rate"). Retail rounds each frame's measured time to whole 60 Hz frames and drops the
-   remainder: over one 8043-frame recording, 8003 updates stepped 2 (frames of 34-38 ms measure 2.04-2.3), late frames
-   stepped 3 or 4, and the steps summed to 16197 while present time covered 16626 60 Hz frames (2.6% less). Around a
-   zone change the step can hold an unusual value (4, 7, 16) for four updates. bootleg reports the client's own step,
-   as the spec asks; the spec's "remainder carried" is not what retail does.
-3. **Screen fades** ("The advance gate", item 5). Not detected yet; `fade` is never written.
-4. **Effects** ("Terms"). Not told apart from routines yet: a visual effect the script starts is reported as a
-   routine.
-5. **Two routines started on one entity in the same frame.** bootleg names a routine after the latest one the entity
-   began, so two started in the same frame would both get the later name.
-6. **A routine that ends while its gesture clip is still on its last frame.** Reported in that order; the idle that
-   follows is a clip with no `routine`.
+1. **`length` of a routine** ("Timeline", `starts`). bootleg reports the length of a routine's first stage, which is the
+   whole routine for a single gesture (`oro1`: 96). A routine with several stages (a talking loop) runs longer.
+   Proposed: say whether `length` is the first stage or the whole routine.
+2. **`length` of a clip that plays once.** bootleg reports the time from its start row to its `finished` row (`or20`:
+   86), not the full frame count, because a clip can start a few frames in. For a looping clip it reports one cycle.
+3. **Fade direction while the screen is already black.** A script can start a fade-out on an already black screen (B,
+   at the start of event 7). bootleg reports `fade: out` for it, since it holds the gate either way.
+4. **Two routines started on one entity in the same frame** would both get the later name (not seen).
+5. **Routines without a name.** In B, a few routines start with no readable name; bootleg reports `????`.

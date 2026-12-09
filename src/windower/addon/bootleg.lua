@@ -7,9 +7,16 @@ _addon.commands = {'bootleg'}
 package.cpath = windower.addon_path .. '?.dll;' .. package.cpath
 local native = require('bootleg_native')
 
-local ok, err = native.start(windower.addon_path .. 'data')
-if not ok then
-    windower.add_to_chat(167, '[bootleg] could not start: ' .. err)
+-- The game's Direct3D device exists once the game draws, so starting is retried each frame until it works.
+local started, last_error = false, nil
+local function start()
+    local ok, err = native.start(windower.addon_path .. 'data')
+    if ok then
+        started = true
+    elseif err ~= last_error then
+        windower.add_to_chat(167, '[bootleg] not started yet: ' .. err)
+        last_error = err
+    end
 end
 
 windower.register_event('addon command', function(...)
@@ -25,6 +32,7 @@ windower.register_event('outgoing chunk', function(id, original)
 end)
 
 windower.register_event('prerender', function()
+    if not started then start() end
     for _, line in ipairs(native.messages()) do
         windower.add_to_chat(207, '[bootleg] ' .. line)
     end

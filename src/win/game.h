@@ -56,6 +56,8 @@ private:
     std::optional<EventInfo> event_;
     bool skip_running_ = false;
     int64_t message_ = -1;
+    int64_t hidden_rows_ = 0;
+    std::vector<std::string> choice_options() const;
     std::optional<uint32_t> saved_divisor_;
     ActorTracker actors_;
 

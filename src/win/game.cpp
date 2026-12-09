@@ -79,8 +79,10 @@ Observation Game::observe() {
     obs.step = int(std::lround(read<float>(t + client::timing::kStep, 2.0f)));
     if (uintptr_t z = read<uintptr_t>(a_.zone_obj)) obs.zone = read<uint16_t>(z + a_.zone_offset);
 
-    for (const auto& op : ops)
+    for (const auto& op : ops) {
         if (op.message >= 0) message_ = op.message;
+        if (op.hidden_rows >= 0) hidden_rows_ = op.hidden_rows;
+    }
 
     const bool active = read<uint8_t>(a_.event_active) != 0;
     const uint32_t owner = read<uint32_t>(a_.event_actor);
@@ -103,10 +105,18 @@ Observation Game::observe() {
     }
 
     if (event_) {
+        std::vector<std::string> effects;
+        for (const auto& op : ops) {
+            if (op.opcode != client::kStartEffectOpcode || !op.action) continue;
+            char name[5] = {};
+            std::memcpy(name, &op.action, 4);
+            effects.push_back(name);
+        }
+        actors_.effects_started(effects);
         actors_.update(event_actors(owner), obs);
         // A routine the script is loading holds the gate until it starts.
         for (const auto& op : ops) {
-            if (!op.action) continue;
+            if (!op.action || (op.opcode != 0x5B && op.opcode != 0x66)) continue;
             char name[5] = {};
             std::memcpy(name, &op.action, 4);
             bool started = false;
@@ -124,13 +134,42 @@ Observation Game::observe() {
         // The message state is 1 while a printed message waits for the player; it reads 2 around a choice and
         // after it, when no message is shown.
         const uint8_t mess = read<uint8_t>(a_.mess_open);
-        if (read<uint8_t>(a_.query_open)) obs.dialog.state = DialogState::Choice;
+        if (read<uint8_t>(a_.query_open)) {
+            obs.dialog.state = DialogState::Choice;
+            obs.dialog.options = choice_options();
+        }
         else if (mess == 1) obs.dialog.state = DialogState::Prompt;
         obs.dialog.message = message_;
     }
 
     if (trace_.is_open()) trace_frame(obs, ops);
     return obs;
+}
+
+std::vector<std::string> Game::choice_options() const {
+    // The rows follow the title after 0x0B, separated by 0x07; 0x7F starts a two-byte control code. Rows the script
+    // hides are left out, so the list matches the rows as shown.
+    char buf[1024] = {};
+    if (!a_.query_text || !client::read_bytes(a_.query_text, buf, sizeof buf - 1)) return {};
+    std::vector<std::string> rows;
+    const char* p = std::strchr(buf, 0x0B);
+    if (!p) return {};
+    std::string row;
+    int index = 0;
+    auto flush = [&] {
+        if (!((hidden_rows_ >> index) & 1)) rows.push_back(row);
+        row.clear();
+        ++index;
+    };
+    for (++p; *p && index < 32; ++p) {
+        const unsigned char c = static_cast<unsigned char>(*p);
+        if (c == 0x07) flush();
+        else if (c == 0x7F) { if (p[1]) ++p; }
+        else if (c >= 0x20 && c < 0x7F) row += char(c);
+        else if (c >= 0x80 && p[1]) ++p; // a two-byte character: not ASCII, left out
+    }
+    if (!row.empty()) flush();
+    return rows;
 }
 
 std::optional<std::pair<int, int>> Game::choice_cursor() const {
@@ -236,6 +275,11 @@ void Game::trace_frame(const Observation& obs, const std::vector<client::OpcodeR
     for (const auto& op : ops) {
         j.begin_array().value(hex_id(op.owner)).value(int(op.opcode)).value(int(op.exec));
         if (op.message >= 0) j.value(op.message);
+        if (op.action) {
+            char n[5] = {};
+            std::memcpy(n, &op.action, 4);
+            j.value(std::string(n));
+        }
         j.end_array();
     }
     j.end_array().end_object();

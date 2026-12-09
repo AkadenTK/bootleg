@@ -18,7 +18,7 @@ std::string quote(const std::string& s) { return "\"" + s + "\""; }
 // Every frame a keyframe (spec, "Output").
 std::string codec_args(bool lossless) {
     if (lossless) return "-c:v ffv1 -level 3 -g 1 -slices 16 -slicecrc 1";
-    return "-pix_fmt yuv444p -c:v libx264 -preset superfast -qp 6 -g 1 -bf 0";
+    return "-pix_fmt yuv444p -c:v libx264 -preset ultrafast -qp 6 -g 1 -bf 0";
 }
 
 } // namespace

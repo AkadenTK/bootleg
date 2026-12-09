@@ -1,7 +1,7 @@
 // bootleg for Windower 4: a Lua C module (`require('bootleg_native')`) loaded by the bootleg addon. Windower gives
-// addons commands, packets and chat, but no Direct3D or input hooks, so this module installs its own: it takes the
-// Direct3D 8 device and DirectInput keyboard method tables from short-lived objects of its own and replaces Present,
-// BeginScene and GetDeviceState (docs/INTERNALS.md, "Windower"). Everything else is the shared code in win/host.h.
+// addons commands, packets and chat, but no Direct3D or input hooks, so this module installs its own: it replaces
+// Present and BeginScene in the game device's method table and GetDeviceState in the keyboard's
+// (docs/INTERNALS.md, "Windower"). Everything else is the shared code in win/host.h.
 #include <windows.h>
 #include <d3d8.h>
 #define DIRECTINPUT_VERSION 0x0800
@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "windower/lua_api.h"
+#include "win/client.h"
 #include "win/host.h"
 
 namespace {
@@ -104,35 +105,22 @@ bool patch(void** slot, void* value) {
     return true;
 }
 
-// Every device of one implementation shares its method table, so a throwaway device of our own reaches the game's.
+// The device's methods come from the client's own device (or the host's wrapper of it): patching its method table
+// catches the client's presents whatever wraps them. The keyboard's come from a throwaway keyboard of our own, since
+// every DirectInput keyboard shares one method table.
 bool install(std::string& error) {
-    WNDCLASSA wc{};
-    wc.lpfnWndProc = DefWindowProcA;
-    wc.hInstance = GetModuleHandleA(nullptr);
-    wc.lpszClassName = "bootleg_probe";
-    RegisterClassA(&wc);
-    HWND window = CreateWindowA(wc.lpszClassName, "", WS_OVERLAPPED, 0, 0, 8, 8, nullptr, nullptr, wc.hInstance, nullptr);
+    bootleg::win::client::Addresses a;
+    std::string missing;
+    bootleg::win::client::find(a, missing);
+    auto* device = reinterpret_cast<IDirect3DDevice8*>(bootleg::win::client::game_device(a));
+    if (!device) return error = "the game's Direct3D device was not found" + (missing.empty() ? "" : " (" + missing + ")"), false;
 
-    IDirect3D8* d3d = Direct3DCreate8(D3D_SDK_VERSION);
-    IDirect3DDevice8* device = nullptr;
-    D3DPRESENT_PARAMETERS pp{};
-    pp.Windowed = TRUE;
-    pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
-    pp.BackBufferFormat = D3DFMT_UNKNOWN;
-    pp.hDeviceWindow = window;
-    if (d3d) {
-        D3DDISPLAYMODE mode;
-        d3d->GetAdapterDisplayMode(D3DADAPTER_DEFAULT, &mode);
-        pp.BackBufferFormat = mode.Format;
-        d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, &device);
-    }
     IDirectInput8A* di = nullptr;
     IDirectInputDevice8A* keyboard = nullptr;
     if (SUCCEEDED(DirectInput8Create(GetModuleHandleA(nullptr), DIRECTINPUT_VERSION, IID_IDirectInput8A,
                                      reinterpret_cast<void**>(&di), nullptr)))
         di->CreateDevice(GUID_SysKeyboard, &keyboard, nullptr);
-
-    bool ok = device && keyboard;
+    bool ok = keyboard != nullptr;
     if (ok) {
         g_device_vt = *reinterpret_cast<void***>(device);
         g_keyboard_vt = *reinterpret_cast<void***>(keyboard);
@@ -143,13 +131,10 @@ bool install(std::string& error) {
              patch(&g_device_vt[kBeginSceneSlot], reinterpret_cast<void*>(&hook_begin_scene)) &&
              patch(&g_keyboard_vt[kGetDeviceStateSlot], reinterpret_cast<void*>(&hook_get_state));
     } else {
-        error = device ? "no DirectInput keyboard" : "no Direct3D 8 device";
+        error = "no DirectInput keyboard";
     }
     if (keyboard) keyboard->Release();
     if (di) di->Release();
-    if (device) device->Release();
-    if (d3d) d3d->Release();
-    DestroyWindow(window);
     return ok;
 }
 

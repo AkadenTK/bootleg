@@ -108,6 +108,14 @@ bool find(Addresses& a, std::string& missing) {
         a.zone_offset = u32_at(p + 0x12);
     }
     a.dispatch = one("opcode dispatcher", "0F BF 44 24 04 3D DA 00 00 00 0F 87");
+    // The client's present function, and the stub that loads its Direct3D wrapper and jumps to it.
+    if (uintptr_t present = one("present", "56 57 8B F9 BE 64 00 00 00 8B 47 08 6A 00 6A 00 6A 00 8B 08 6A 00 50 4E FF 51 3C")) {
+        for (uintptr_t stub : scan(code, size, "8B 0D ?? ?? ?? ?? E9"))
+            if (stub + 11 + int32_t(u32_at(stub + 7)) == present) a.dx = u32_at(stub + 2);
+        if (!a.dx) missing += std::string(missing.empty() ? "" : ", ") + "Direct3D wrapper";
+    }
+    // The open-choice opcode copies the choice's text from its buffer.
+    if (uintptr_t p = one("choice text", "6A 05 8B CD 89 44 24 28 BE ?? ?? ?? ?? 8D 7C 24 2C")) a.query_text = u32_at(p + 0x09);
     // The wait-for-action opcode reads its operands through the 4-byte operand reader: follow that call.
     if (uintptr_t p = one("code reader", "8D 4C 24 10 50 51 6A 01 8B CE E8 ?? ?? ?? ?? 50 8B CE E8", false))
         a.code = p + 0x0F + int32_t(u32_at(p + 0x0B));
@@ -140,6 +148,16 @@ int message_operand(uint16_t opcode) {
     }
 }
 
+// Where opcodes that start a routine or scheduled effect keep its 4cc.
+int name_operand(uint16_t opcode) {
+    switch (opcode) {
+    case 0x2C: case 0x2D: return 9;  // start an action on an entity, or on the zone
+    case 0x45: return 11;            // load and start a scheduler on two entities
+    case 0x5B: case 0x66: return 11; // load an action's motions, then start it
+    default: return 0;
+    }
+}
+
 extern "C" void __cdecl on_opcode(void* vm, uint32_t arg) {
     OpcodeRecord r;
     r.vm = uintptr_t(vm);
@@ -147,8 +165,10 @@ extern "C" void __cdecl on_opcode(void* vm, uint32_t arg) {
     r.owner = read<uint32_t>(r.vm + event_vm::kServerId);
     r.exec = read<uint16_t>(r.vm + event_vm::kExecPointer);
     if (int ofs = message_operand(r.opcode); ofs && g_operand) r.message = int32_t(g_operand(vm, nullptr, uint32_t(ofs)) & 0xFFFF);
-    // Load-and-start-action opcodes keep the action's 4cc at operand 11.
-    if ((r.opcode == 0x5B || r.opcode == 0x66) && g_code) r.action = g_code(vm, nullptr, 11);
+    // Opcodes that start a routine or a scheduled effect keep its 4cc at a fixed operand.
+    if (int ofs = name_operand(r.opcode); ofs && g_code) r.action = g_code(vm, nullptr, uint32_t(ofs));
+    // The open-choice opcode's operand 5 is a mask of rows the script hides.
+    if (r.opcode == kChoiceOpcode && g_operand) r.hidden_rows = g_operand(vm, nullptr, 5);
     if (g_records.size() < 100000) g_records.push_back(r);
 }
 
@@ -234,6 +254,11 @@ std::string descriptor_name(uintptr_t desc) {
 }
 
 } // namespace
+
+uintptr_t game_device(const Addresses& a) {
+    const uintptr_t dx = read<uintptr_t>(a.dx);
+    return dx ? read<uintptr_t>(dx + 8) : 0;
+}
 
 std::string class_name(uintptr_t object) { return descriptor_name(class_descriptor(object)); }
 
