@@ -55,7 +55,7 @@ event's end. `pre` and `post` default to 2 s.
 
 | File | Contents |
 |---|---|
-| `video.mkv` | Lossless video, every frame a keyframe (FFV1, or H.264 lossless with keyint 1). One video frame per presented frame, at the back buffer's size. Container timestamps are present times relative to the run's first frame. |
+| `video.mkv` | Every frame a keyframe. By default near-lossless H.264 (all-intra, QP 6, yuv444p where the encoder allows it); a setting switches to lossless (FFV1, or H.264 lossless with keyint 1). Lossless 1080p runs about 50 MB/s. One video frame per presented frame, at the back buffer's size. Container timestamps are present times relative to the run's first frame. |
 | audio | The client's own audio in sync, muxed into `video.mkv` or written as `audio.flac` next to it. An implementation that cannot capture audio records that in `run.json` (`"audio": "none"`). The present times let a tool add audio recorded elsewhere. |
 | `timeline.jsonl` | One JSON object per line: a header, then one row per frame (below). |
 | `run.json` | Written at the end: implementation name and version, spec version, back buffer size, `first_frame`, frame count, events in the run, settings used, audio source and its measured offset, and any frames the implementation knows are wrong or late. |
@@ -116,7 +116,8 @@ themselves are never pressed.
 
 The gate is **open** when every one of these is settled:
 
-1. **Motions on event actors.** A motion that does not loop is settled when it ends. A looping motion is settled at
+1. **Motions on event actors**, including an idle the client restarts by itself after a gesture. A motion that does
+   not loop is settled when it ends. A looping motion is settled at
    the first loop end at or after max(one full cycle, 2 s) from its start: a 3 s loop after one cycle, a 0.5 s loop
    after four, a 0.7 s loop after three (2.1 s). An idle loop that started long ago is therefore already settled.
 2. **Schedulers and effects** started during the event: ended, or running for 2 s.
@@ -184,7 +185,7 @@ Names are up to each implementation. Each needs a way to:
 - give the choice answers in order (`2,1`) and answer a waiting choice (`choose N`);
 - turn the stamp on or off;
 - set `pre`, `post` and `grace`;
-- set the output directory and the encoder's path;
+- set the output directory and the encoder's path, and choose near-lossless (default) or lossless video;
 - report status: armed, run in progress, frames written, last event.
 
 ## Limits
