@@ -57,13 +57,14 @@ private:
         int64_t started = 0;     // tick it was reported
         int64_t end_tick = -1;   // for a step that plays once: the tick its duration is reached
         int blend_in = -1;
+        std::string routine;     // the routine that played it, if any
     };
     struct Actor {
         std::string name;
         Clip clip;
         std::map<uintptr_t, Task> tasks; // running routines and effects
         std::string latest_routine;      // the last routine that started and is still running
-        std::string idle;                // the clip it loops when nothing else plays one, once seen
+        std::string idle;                // the clip it loops with no routine, as first seen
         int idle_length = -1;
         float pose[7] = {}; // drawn position and rotation
         uint32_t seen = 0;

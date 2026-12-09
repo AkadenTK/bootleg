@@ -146,9 +146,15 @@ step is reported as a clip start on the frame its step starts, `blend_in` from t
 up in the slot under that name is the same clip. The idle after a gesture: the model's idle motion is not read; the
 clip the actor looped with no routine before (`idl0`) is reported as starting on the frame the gesture's last step
 has played its whole length (its blend from the gesture begins there), `blend_in` the last step's blend-out, or
-else the schedule's idle-blend record. A clip no schedule announced (none seen in A) is reported when it reaches the
-slot, `blend_in` from +0x18. A schedule clip that hasn't reached the slot within its blend-in plus 20 ticks gives way
-to whatever the slot shows.
+else the schedule's idle-blend record. The same goes for any clip a routine played that reaches its end with no step
+of a routine left to come (B: `pas0` during `ten0`, whose idle's blend began within a frame of `pas0` finishing).
+A clip no schedule announced (walking when an actor starts moving, its idle when it stops or after a talking loop) is
+reported when it reaches the slot, `blend_in` from +0x18, so exactly `blend_in` late: 16 ticks for all of these in
+B. Where the client keeps such a motion during its blend wasn't found: nothing in the entity's first 0x400 bytes, the
+actor's first 0x2000 or the model's first 0x2000 holds the new entry's address before it reaches the slot, and the
+slot's own entry doesn't change. Walking reaches the slot exactly 8 frames after the actor starts moving in 24 of
+37 cases in B, so its blend begins with the move, but not in the others. A schedule clip that hasn't reached the slot
+within its blend-in plus 20 ticks gives way to whatever the slot shows.
 
 **Routines and effects.** An actor's tasks are a list at actor +0x68, linked through +0x2C; each list node sits at
 +0x34 inside its task object. Tasks of class `CMoSchedularTask` are running schedulers. A scheduler task's +0x80

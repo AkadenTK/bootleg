@@ -181,16 +181,26 @@ TEST(gate_routine_holds_until_it_ends) {
     CHECK_EQ(s.rows[50].gate->held_by[0], std::string("routine 0x010E7001 oro1"));
 }
 
-TEST(gate_opens_once_per_prompt) {
-    // The gate opens at 0; an idle that restarts at 3 and a fade at 5 don't close it again, so the press is at 15.
+TEST(gate_reopens_restarts_hold) {
+    // The gate opens at 0, closes at 5 for a fade, reopens at 10: the hold counts from 10.
     Sim s;
     s.run(0, 40, [&](int64_t f, Observation& o) {
         prompt(s, f, o);
-        if (f == 3) o.starts.push_back(clip("idl0", true, 93));
         if (f >= 5 && f < 10) o.fade = Fade::Out;
     });
-    CHECK_EQ(s.first_press(), 15);
-    for (int f = 0; f < 15; ++f) CHECK(s.rows[size_t(f)].gate->state == GateState::Open);
+    CHECK_EQ(s.first_press(), 25);
+}
+
+TEST(gate_idle_restart_during_hold) {
+    // The gate opens at 0; an idle restarts at 3 and holds under the loop rule (93-tick cycle: settled at its second
+    // loop end, 186 ticks = frame 96), then the hold starts over.
+    Sim s;
+    s.run(0, 150, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        looping(o, f, 3, 93, "idl0");
+    });
+    CHECK(s.rows[3].gate->state == GateState::Closed);
+    CHECK_EQ(s.first_press(), 96 + 15);
 }
 
 TEST(gate_new_message_is_a_new_prompt) {

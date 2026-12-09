@@ -1,7 +1,8 @@
 # Cutscene capture: shared spec
 
 Version 0 (draft, 2026-12-08; clarified the same day: frame numbering, clock steps, choice numbers, video default,
-routines and clips; clock steps as measured on retail; when a clip starts and ends).
+routines and clips; clock steps as measured on retail; when a clip starts and ends; bootleg's spec notes: the gate
+closes again for anything that starts before the press, retries, timeout in frames, lengths, text).
 
 This spec says what a Final Fantasy XI client, or a plugin running inside one, does to record an event (a cutscene
 or an NPC conversation) frame by frame. It covers the video, a timeline with one row per frame, a text stamp drawn
@@ -117,14 +118,14 @@ Every frame after that has one row. Fields that would be empty are left out.
 | `event` | while an event runs | Event id, the entity that owns it (server id, hex), and the event clock. |
 | `event_begin` / `event_end` | on those frames | `{"id": 615}`; `event_end` adds `"why": "finished" \| "server" \| "player"`. |
 | `packets` | when any | Event packets that arrived during this frame's update: 0x032-0x034 in, 0x05B and 0x05C out. |
-| `starts` | when any | Routines, clips and effects that started on this frame on any event actor: `kind` (`routine`, `clip`, `effect`), `name`, the entity and its name. A clip names the `routine` that played it, if any, says whether it `loops`, and gives its `blend_in`. `length` is the length in 60 Hz frames when the DAT gives one. |
+| `starts` | when any | Routines, clips and effects that started on this frame on any event actor: `kind` (`routine`, `clip`, `effect`), `name`, the entity and its name. A clip names the `routine` that played it, if any, says whether it `loops`, and gives its `blend_in`. `length` is in 60 Hz frames when the DAT gives it: for a routine or effect, the whole of it; for a routine's clip, its step's duration (one cycle for a looping step); for an idle or another clip no routine started, its cycle. A routine the script didn't start by name (an actor turning after a look-at, short routines on bystanders) is still reported, by the game's own name for it. |
 | `ends` | when any | Same, for ones that ended, with `why`: `finished`, `replaced` or `stopped`. |
 | `loops` | when any | A looping clip finished a cycle on this frame; `count` is the cycles completed since it started. |
 | `camera` | while an event runs | `"moving"` while the event moves the camera, `"still"` otherwise. |
 | `moving` | when any | Entities walking or turning toward a point the event set. |
 | `fade` | when any | `"out"` or `"in"` while a screen fade runs. |
-| `dialog` | while an event runs | `state`: `none`, `showing` (shown, no prompt), `prompt` (fully shown, waiting for the player), `choice` (a choice menu is open). `message`: the message number, when known. `options`: the choice rows' text, when known. |
-| `gate` | while `dialog.state` is `prompt` or `choice` | `closed` (with `held_by`), `open`, or `waiting` (choice open and no answer left). |
+| `dialog` | while an event runs | `state`: `none`, `showing` (shown, no prompt), `prompt` (fully shown, waiting for the player), `choice` (a choice menu is open). `message`: the message number, when known. `options`: the choice rows' text, when known. `showing` is optional: a client that shows event text whole reports a message that closes by itself as `none`, and comparisons treat `showing` and `none` alike. |
+| `gate` | while `dialog.state` is `prompt` or `choice`, and on the press row | `closed` (with `held_by`), `open`, or `waiting` (choice open and no answer left). The press row keeps `gate` even when the press closes the prompt in the same frame. |
 | `press` | on the frame of a press | `kind`: `advance` or `choice` (with `"value": N`); `forced` when the timeout pressed it. For a choice this is the frame of the confirming press; cursor moves before it are not presses. |
 | `pause` | while waiting | `{"reason": "choice"}` on every frame spent waiting for an outside answer, so tools can skip that span. |
 | `stamp` | when the stamp is on | The exact stamp text drawn on this frame. |
@@ -146,15 +147,20 @@ The gate is **open** when every one of these is settled:
 4. **Scripted movement**: no entity in `moving`.
 5. **Fades**: none running.
 
-**Hold, then press.** On the frame the gate opens, the row has `"gate": {"state": "open"}` and the stamp shows `GATE`.
-The client waits `hold` frames (default 15) and presses on the next frame, through the same input handling a real
+**Hold, then press.** On the frame the gate opens, the row has `"gate": {"state": "open"}` and the stamp shows `GATE`
+(on every frame the gate is open). The client waits `hold` frames (default 15, at least 1) and presses on the next
+frame. If anything starts before the press (an effect, a routine, an idle restart), the gate closes again and holds
+for it under the rules above; when it reopens, the hold starts over. A press that doesn't take (the same prompt is
+still waiting 60 frames later) is repeated. For a choice, cursor moves happen during the hold, and the confirm waits
+until the cursor is on the chosen row, through the same input handling a real
 key press goes through. The stamp shows `ADV`. For a choice, the client selects the next answer from the `choices`
 list and confirms it, the same way. Choice numbers count the rows as shown, from 1 at the top; rows the script hides
 are not counted. With no answer left, the gate state is `waiting`, the stamp shows `CHOICE`, and
 the client waits for a `choose N` command, marking `pause` on each frame.
 
-**Timeout.** If the gate stays closed for 30 s, the client presses anyway, with `"forced": true`, and the stamp shows
-`FORCED`. The row's `held_by` names what never settled.
+**Timeout.** If the gate stays closed for 900 frames from the frame the prompt appears, the client presses anyway, with `"forced": true`, and the stamp shows
+`FORCED`. The row's `held_by` names what never settled. A choice whose gate is `waiting` (no answer left) is never
+forced; it waits for `choose N`. `choose N` sent while no choice waits becomes the next answer.
 
 **Modes:**
 
@@ -189,8 +195,9 @@ dialog box.
 F000344 E0615 c00132 | GATE | tlk0>Nonterene kesu>Akaden +2
 ```
 
-- `F` frame number, `E` event id, `c` event clock (`----` outside an event).
-- Flags in this order, when set: `GATE`, `ADV`, `CHOICE`, `FORCED`.
+- `F` frame number, `E` event id, `c` event clock (`E----` and `c----` outside an event).
+- Flags in this order, when set, after one `| ` and separated by spaces: `GATE`, `ADV`, `CHOICE`, `FORCED`. `ADV` marks
+  any press, a choice's confirm included.
 - Up to three starts of this frame as `name>entity name`, routines first, then clips that no routine started (an
   idle restarting), then `+N` for the rest.
 
@@ -208,6 +215,11 @@ Names are up to each implementation. Each needs a way to:
 - set `pre`, `post` and `grace`;
 - set the output directory and the encoder's path, and choose near-lossless (default) or lossless video;
 - report status: armed, run in progress, frames written, last event.
+
+## Text
+
+Text fields (`options`, `entity_name`) are UTF-8, converted from the client's own encoding, accented letters and
+Japanese included.
 
 ## Limits
 

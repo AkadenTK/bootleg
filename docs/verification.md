@@ -60,18 +60,18 @@ The spec's gate cases are unit tests of the gate and press logic (`tests/gate_te
 | An effect still running at 2 s | 60 | 75 |
 | A clip that never ends and never loops | never | 900, forced |
 
-All pass, as do tests for pending routines, a routine holding until it ends, a gate that stays open once it opened
-(an idle restart and a fade during the hold don't close it), a new message during the hold starting a new gate, `hold N` and `manual` modes, choice answers in order, waiting for `choose N`, a press that didn't take
-(repeated after 60 frames), and a clip that starts and finishes within one update.
+All pass, as do tests for pending routines, a routine holding until it ends, a gate that closes again for something
+starting during the hold and reopens (the hold counts again; a fade, an idle restart), a new message during the
+hold starting a new gate, `hold N` and `manual` modes, choice answers in order, waiting for `choose N`, a press that
+didn't take (repeated after 60 frames), and a clip that starts and finishes within one update.
 
 In game (A, answer 2), the choice opens one frame after the NPC begins a gesture routine; the gate held for the
 routine, its clip and the idle that starts when the gesture finishes, and opened 136 frames after the choice
-appeared. Each of the five prompts and the choice opened its gate once. (Before clips were reported from the start
-of their blend-in, the idle showed up 3 frames after the gesture finished, the gate opened in that gap, and the
-idle closed it again; the gate opening once per prompt also covers that.) In B, each of 34 prompts opened
-its gate once, with no forced press. One prompt shows what opening once costs: message 7417's gate opened three
-frames before the script started two effects; bootleg pressed 15 frames later, the client took none of that press or
-its three retries, and the message closed by itself at clock 1174, as in a run where the effects closed the gate.
+appeared. Each of the five prompts and the choice opened its gate once, and every press came `hold` frames after it.
+In B, message 7417's gate opened, and 13 frames later, before the press was due, the script started two effects:
+the gate closed for them and the message closed by itself (clock 1174) without a press. Of B's 35 prompts, one
+reopened its gate: the choice 7452, where the NPC's idle restarted after a talking loop eight frames after the gate
+opened (that idle is a clip no schedule announces; spec-notes, question 2). No forced press.
 
 A run's gate also forgets what it followed when an event ends: an idle that restarted just before event 3504 ended
 was never seen again (actors are followed only during events) and held every prompt of the next event until the
@@ -136,6 +136,10 @@ resolution is about one frame (33 ms) and it relies on the reference recording's
   longer (two scene effects in B ran 33 and 124 ticks over).
 - The text conversion was not seen on a real choice with accented or Japanese text in game (none in A or B); it is
   unit-tested on such rows from the game's data. The element icons come out as U+FFFD.
+- Clips no routine's schedule announces (walking, the idle after stopping or after a talking loop) are reported when
+  their blend-in is over, `blend_in` (16 ticks, 8 frames in B) after it began.
+- The idle after a routine's last clip is taken to be the clip the actor looped when first followed; an actor that
+  restarts a different idle gets a start that the real one replaces once it shows up.
 - `event_end` `why`: `player` and `server` untested.
 - Frames right after arming can be late while the encoder starts (listed in `late_frames`).
 - The audio offset was measured once, on one event, to about one frame.

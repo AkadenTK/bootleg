@@ -92,7 +92,7 @@ Advance::Result Advance::update(int64_t frame, const Observation& obs, const Gat
     if (state != DialogState::Prompt && state != DialogState::Choice) {
         // The update that takes a press may already have closed the prompt. The press row still carries the
         // gate, so a forced press shows what never settled.
-        if (delivered && in_prompt_) r.gate = open_since_ ? GateResult{GateState::Open, {}} : gate;
+        if (delivered && in_prompt_) r.gate = gate;
         in_prompt_ = false;
         waiting_ = false;
         return r;
@@ -102,10 +102,13 @@ Advance::Result Advance::update(int64_t frame, const Observation& obs, const Gat
     if (!in_prompt_ || state != prompt_state_ || message_changed) new_prompt(frame, obs);
     if (delivered) pressed_at_ = frame;
 
-    // The gate opens once per prompt: whatever starts after it opened (an idle the client restarts a few frames after
-    // a gesture ends, a new routine) doesn't close it again. A new message or choice is a new prompt.
-    if (gate.state == GateState::Open && !open_since_) open_since_ = frame;
-    r.gate = open_since_ ? GateResult{GateState::Open, {}} : gate;
+    // Anything that starts before the press closes the gate again; when it reopens, the hold starts over.
+    r.gate = gate;
+    if (gate.state == GateState::Open) {
+        if (!open_since_) open_since_ = frame;
+    } else {
+        open_since_.reset();
+    }
 
     const bool is_choice = state == DialogState::Choice;
     // Takes the next answer for this choice, or reports that none is left.

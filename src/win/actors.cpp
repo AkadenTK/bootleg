@@ -89,8 +89,9 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     s.blend_in = c.blend_in;
     obs.starts.push_back(s);
     c.started = tick_;
+    c.routine = routine;
     a.clip = c;
-    if (c.loops && routine.empty() && length > 0) a.idle_length = length;
+    if (c.name == a.idle && length > 0) a.idle_length = length;
 }
 
 void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
@@ -139,12 +140,30 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
         if (rate > 0 && rate <= 1) c.blend_in = int(std::lround(1 / rate));
         const int length = clip_length(queue, raw, now.loops, now.time);
         start_clip(id, a, c, a.latest_routine, length, obs);
-        if (now.loops && a.latest_routine.empty()) a.idle = now.name;
+        // The actor's idle: the clip it loops with no routine, as first seen. Later ones (a different idle after a
+        // talk) don't replace it.
+        if (now.loops && a.latest_routine.empty() && a.idle.empty()) {
+            a.idle = now.name;
+            a.idle_length = length;
+        }
         if (now.finished) obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished});
         return;
     }
     if (now.finished && !was.finished) {
         obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished});
+        was.finished = true;
+        // A routine's clip that played to its end with no step of a routine left to come: the actor blends back
+        // into its idle from this frame, as after a gesture's last step.
+        bool step_pending = false;
+        for (const auto& [task, t] : a.tasks) step_pending = step_pending || t.next_step < t.steps.size();
+        if (!was.routine.empty() && !step_pending && !a.idle.empty() && a.idle != now.name) {
+            Clip c;
+            c.name = a.idle;
+            c.loops = true;
+            c.seen = false;
+            start_clip(id, a, c, "", a.idle_length, obs);
+        }
+        return;
     } else if (now.loops && !now.finished && now.time + 1e-4f < was.time) {
         // The frame position wrapped: a cycle completed.
         ++was.cycles;
