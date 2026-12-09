@@ -28,6 +28,7 @@ struct Start {
     bool loops = false;  // clips only
     int length = -1;     // 60 Hz frames, -1 when the DAT gives none
     int blend_in = -1;   // clips: 60 Hz frames, -1 when the DAT gives none
+    bool seen_late = false; // clips: reported once its blend-in was over, `blend_in` after it began
 };
 
 struct End {

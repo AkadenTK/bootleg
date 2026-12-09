@@ -149,7 +149,8 @@ has played its whole length (its blend from the gesture begins there), `blend_in
 else the schedule's idle-blend record. The same goes for any clip a routine played that reaches its end with no step
 of a routine left to come (B: `pas0` during `ten0`, whose idle's blend began within a frame of `pas0` finishing).
 A clip no schedule announced (walking when an actor starts moving, its idle when it stops or after a talking loop) is
-reported when it reaches the slot, `blend_in` from +0x18, so exactly `blend_in` late: 16 ticks for all of these in
+reported when it reaches the slot, `blend_in` from +0x18 and `"seen_late": true` (spec: tools place its start
+`blend_in` ticks earlier), so exactly `blend_in` late: 16 ticks for all of these in
 B. Where the client keeps such a motion during its blend wasn't found: nothing in the entity's first 0x400 bytes, the
 actor's first 0x2000 or the model's first 0x2000 holds the new entry's address before it reaches the slot, and the
 slot's own entry doesn't change. Walking reaches the slot exactly 8 frames after the actor starts moving in 24 of

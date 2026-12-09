@@ -71,7 +71,7 @@ appeared. Each of the five prompts and the choice opened its gate once, and ever
 In B, message 7417's gate opened, and 13 frames later, before the press was due, the script started two effects:
 the gate closed for them and the message closed by itself (clock 1174) without a press. Of B's 35 prompts, one
 reopened its gate: the choice 7452, where the NPC's idle restarted after a talking loop eight frames after the gate
-opened (that idle is a clip no schedule announces; spec-notes, question 2). No forced press.
+opened (that idle is a clip no routine announces, reported with `seen_late`). No forced press.
 
 A run's gate also forgets what it followed when an event ends: an idle that restarted just before event 3504 ended
 was never seen again (actors are followed only during events) and held every prompt of the next event until the
@@ -136,8 +136,9 @@ resolution is about one frame (33 ms) and it relies on the reference recording's
   longer (two scene effects in B ran 33 and 124 ticks over).
 - The text conversion was not seen on a real choice with accented or Japanese text in game (none in A or B); it is
   unit-tested on such rows from the game's data. The element icons come out as U+FFFD.
-- Clips no routine's schedule announces (walking, the idle after stopping or after a talking loop) are reported when
-  their blend-in is over, `blend_in` (16 ticks, 8 frames in B) after it began.
+- Clips no routine announces (walking, the idle after stopping or after a talking loop) are reported when their
+  blend-in is over, with `"seen_late": true` and `blend_in` (16 ticks, 8 frames, for every one in B): the start is
+  `blend_in` ticks before the row.
 - The idle after a routine's last clip is taken to be the clip the actor looped when first followed; an actor that
   restarts a different idle gets a start that the real one replaces once it shows up.
 - `event_end` `why`: `player` and `server` untested.

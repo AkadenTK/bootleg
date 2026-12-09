@@ -80,3 +80,21 @@ TEST(timeline_escapes_names) {
     CHECK(row.find("Bad\\\"Name\\u0001\\u00ff") != std::string::npos);
     CHECK(row.find("a\\\\b") != std::string::npos);
 }
+
+TEST(timeline_clip_seen_late) {
+    FrameRecord r;
+    r.frame = 10;
+    Start s;
+    s.entity = 0x010EB006;
+    s.entity_name = "Arawn";
+    s.kind = Kind::Clip;
+    s.name = "wlk0";
+    s.loops = true;
+    s.blend_in = 16;
+    s.seen_late = true;
+    r.obs.starts.push_back(s);
+    const std::string row = timeline_row(r, 0);
+    CHECK(row.find("\"blend_in\":16,\"seen_late\":true") != std::string::npos);
+    r.obs.starts[0].seen_late = false;
+    CHECK(timeline_row(r, 0).find("seen_late") == std::string::npos);
+}

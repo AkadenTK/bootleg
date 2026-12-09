@@ -87,6 +87,7 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     s.loops = c.loops;
     s.length = length;
     s.blend_in = c.blend_in;
+    s.seen_late = c.seen_late;
     obs.starts.push_back(s);
     c.started = tick_;
     c.routine = routine;
@@ -138,6 +139,7 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
         float rate;
         std::memcpy(&rate, raw + client::motion::kBlendRate, 4);
         if (rate > 0 && rate <= 1) c.blend_in = int(std::lround(1 / rate));
+        c.seen_late = true; // its blend-in is over by now: it began `blend_in` earlier
         const int length = clip_length(queue, raw, now.loops, now.time);
         start_clip(id, a, c, a.latest_routine, length, obs);
         // The actor's idle: the clip it loops with no routine, as first seen. Later ones (a different idle after a

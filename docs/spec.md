@@ -40,6 +40,9 @@ anything internally.
   `replaced` when something takes over before that, `stopped` when it's stopped. The clip that follows a gesture (the
   idle) starts on the frame its blend from the gesture begins. `blend_in` gives the blend-in in 60 Hz frames when the
   DAT gives one.
+  A client that can only see a clip once its blend-in is over (clips no routine announces: walking when an actor
+  starts moving, the idle after stopping) reports it on the frame it sees it, with `"seen_late": true` and its
+  `blend_in`; tools place its start `blend_in` ticks earlier.
 - **Effect.** A visual effect started on an entity (particles, colour changes, model effects), by its four-character
   DAT name.
 - **Looping clip.** A clip that restarts from its first frame by itself until something replaces or stops it.

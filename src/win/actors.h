@@ -58,6 +58,7 @@ private:
         int64_t end_tick = -1;   // for a step that plays once: the tick its duration is reached
         int blend_in = -1;
         std::string routine;     // the routine that played it, if any
+        bool seen_late = false;  // first seen once its blend-in was over
     };
     struct Actor {
         std::string name;
