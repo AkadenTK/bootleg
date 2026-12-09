@@ -1,7 +1,6 @@
 #include "core/gate.h"
 
 #include <algorithm>
-#include <vector>
 
 #include "core/json.h"
 
@@ -22,10 +21,8 @@ GateResult Gate::update(const Observation& obs) {
     // Ends apply before this frame's starts (a routine replaced by another is gone before it starts; a step that
     // ends as a clip of the same name restarts, like an idle after a step that played it, ends the step), except the
     // end of one that started and ended within this update, which applies after its start.
-    std::vector<bool> after(obs.ends.size(), false);
-    for (size_t i = 0; i < obs.ends.size(); ++i) after[i] = obs.ends[i].same_update;
-    for (size_t i = 0; i < obs.ends.size(); ++i)
-        if (!after[i]) items_.erase(Key{obs.ends[i].entity, int(obs.ends[i].kind), obs.ends[i].name});
+    for (const End& e : obs.ends)
+        if (!e.same_update) items_.erase(Key{e.entity, int(e.kind), e.name});
     for (const Start& s : obs.starts) {
         Item item;
         item.kind = s.kind;
@@ -35,8 +32,8 @@ GateResult Gate::update(const Observation& obs) {
         item.in_event = in_event;
         items_[Key{s.entity, int(s.kind), s.name}] = item;
     }
-    for (size_t i = 0; i < obs.ends.size(); ++i)
-        if (after[i]) items_.erase(Key{obs.ends[i].entity, int(obs.ends[i].kind), obs.ends[i].name});
+    for (const End& e : obs.ends)
+        if (e.same_update) items_.erase(Key{e.entity, int(e.kind), e.name});
     for (const Loop& l : obs.loops) {
         auto it = items_.find(Key{l.entity, int(Kind::Clip), l.name});
         if (it == items_.end()) continue;

@@ -34,6 +34,9 @@ private:
         double start_tick = 0;   // the tick the routine started on, in the tracker's ticks
         double speed = 1;
         size_t next_step = 0;    // the first step not reported yet
+        bool schedule_read = false;
+        // Plays motions, or might: scene sequences and fades, whose schedules have no motion step, don't.
+        bool moves_body() const { return !steps.empty() || !schedule_read; }
         bool idle_started = false;
     };
     struct Clip {
@@ -45,6 +48,7 @@ private:
         int cycles = 0;
         bool seen = true;        // false while a clip reported from its routine's schedule is still blending in
         int64_t started = 0;     // tick it was reported
+        uint32_t started_update = 0; // update it was reported in
         int64_t end_tick = -1;   // for a step that plays once: the tick its duration is reached
         int blend_in = -1;
         std::string routine;     // the routine that played it, if any
@@ -64,7 +68,8 @@ private:
 
     void update_clip(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs);
     void update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs);
-    void read_schedule(uintptr_t schedule, Task& t);
+    // Reads the schedule's steps into `t`; false when its records can't be read.
+    bool read_schedule(uintptr_t schedule, Task& t);
     bool is_skeleton(uintptr_t actor);
     // Reports `c` as the actor's clip from this frame on, ending the one before it.
     void start_clip(uint32_t id, Actor& a, Clip c, const std::string& routine, int length, Observation& obs);

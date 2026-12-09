@@ -82,7 +82,7 @@ bool event_message_span(const std::function<std::optional<uint32_t>(uint32_t at)
     const std::optional<uint32_t> first = word(4);
     if (size) *size &= 0x0FFFFFFF;
     // The client looks up numbers up to (first offset - 4) / 4; the text of the last one runs to the end of the file.
-    if (!size || !first || *size < 12 || *first < 8 || *first > *size - 4 || number < 0 ||
+    if (!size || !first || *size < 8 || *first < 4 || *first > *size - 4 || number < 0 ||
         uint64_t(number) > (*first - 4) / 4)
         return false;
     const uint32_t n = uint32_t(number);

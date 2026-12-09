@@ -89,7 +89,7 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     if (!was.name.empty() && !was.finished) {
         // A step that played its whole length finished, even when the next one takes over on the same frame.
         const bool done = was.end_tick >= 0 && tick_ >= was.end_tick;
-        obs.ends.push_back({id, Kind::Clip, was.name, done ? EndWhy::Finished : EndWhy::Replaced, was.started == tick_});
+        obs.ends.push_back({id, Kind::Clip, was.name, done ? EndWhy::Finished : EndWhy::Replaced, was.started_update == frame_});
     }
     Start s;
     s.entity = id;
@@ -103,6 +103,7 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     s.seen_late = c.seen_late;
     obs.starts.push_back(s);
     c.started = tick_;
+    c.started_update = frame_;
     c.routine = routine;
     // A clip reported before it reaches the slot replaces the entry the slot holds now; it has reached the slot
     // once the slot holds another entry under its name (an idle restarting after a step that played the same clip
@@ -149,7 +150,7 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
             was.finished = now.finished;
             // The idle's cycle, when it wasn't known: a routine's steps give only how long they play it.
             if (now.loops && was.name == a.idle && a.idle_length < 0) a.idle_length = clip_length(queue, raw, true, now.time);
-            if (was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Finished, was.started == tick_});
+            if (was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Finished, was.started_update == frame_});
             return;
         }
         if (!overdue) return;
@@ -173,7 +174,7 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
         return;
     }
     if (now.finished && !was.finished) {
-        obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished, was.started == tick_});
+        obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished, was.started_update == frame_});
         was.finished = true;
         // A routine's clip that played to its end with no step of a routine left to come: the actor blends back
         // into its idle from this frame, as after a gesture's last step.
@@ -198,14 +199,14 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
     was.loops = now.loops;
 }
 
-void ActorTracker::read_schedule(uintptr_t schedule, Task& t) {
+bool ActorTracker::read_schedule(uintptr_t schedule, Task& t) {
     // The schedule's records (client.h, `schedule`): its motion steps, played one after another, and the blend into
     // the idle after the last one.
     const uintptr_t first = read<uintptr_t>(schedule + client::schedule::kFirstRecord);
     const uintptr_t end = read<uintptr_t>(schedule + client::schedule::kEndRecord);
-    if (!first || end < first || end - first > 0x4000) return;
+    if (!first || end < first || end - first > 0x4000) return false;
     std::vector<uint8_t> data(end - first + 4); // the last record is one word
-    if (!client::read_bytes(first, data.data(), data.size())) return;
+    if (!client::read_bytes(first, data.data(), data.size())) return false;
     int at = 0;
     for (size_t off = 0; off + 4 <= data.size();) {
         const uint8_t type = data[off], words = data[off + 1];
@@ -241,6 +242,7 @@ void ActorTracker::read_schedule(uintptr_t schedule, Task& t) {
         }
         off += size;
     }
+    return true;
 }
 
 void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
@@ -272,7 +274,7 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
             t.name = fourcc(name);
             const uint32_t frames = read<uint32_t>(schedule + client::schedule::kLength);
             if (frames > 0 && frames < 1000000) t.length = int(std::lround(frames / t.speed));
-            read_schedule(schedule, t);
+            t.schedule_read = read_schedule(schedule, t);
         }
         // A routine already running when the actor became an event actor: where it is is unknown, so none of its
         // steps are reported.
@@ -300,7 +302,7 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
             obs.starts.push_back(s);
             // Clips no schedule announces are put down to the last routine that moves the body: scene sequences
             // and fades running on the actor play no motion.
-            if (!t.steps.empty()) a.latest_routine = t.name;
+            if (t.moves_body()) a.latest_routine = t.name;
         }
     }
 
@@ -340,7 +342,7 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
 
     bool moves_body = false;
     for (const auto& [task, t] : now) {
-        moves_body = moves_body || !t.steps.empty();
+        moves_body = moves_body || t.moves_body();
         // A screen fade is a routine the script starts; its name says which way (docs/INTERNALS.md, "Fades").
         if (t.name.compare(0, 3, "fdo") == 0) obs.fade = Fade::Out;
         if (t.name.compare(0, 3, "fdi") == 0 && obs.fade == Fade::None) obs.fade = Fade::In;

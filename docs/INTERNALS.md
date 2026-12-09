@@ -149,8 +149,8 @@ skeleton part from +0x20, 0x14 apart; each slot's +0x08 is the motion queue entr
 +0x30 the DAT name (4 characters), +0x34 the motion resource. A clip is the set of entries on all parts; bootleg
 follows part 0 and reports its name: a new name is a start (and the old one, unless it had ended, ends `replaced`),
 mode 0xFFFFFFFF is an end `finished`, and a looping entry whose frame position goes backwards completed a cycle. A
-clip that starts while a routine that plays motions runs on the actor names that routine (scene sequences and fades
-play none). `length`: the motion header is `**(entry+0x34)`; its i16 at +0x34 is the frame count (overridden by the float end
+clip that starts while a routine that plays motions runs on the actor names that routine (scene sequences and fades,
+whose schedules have no motion step, play none; a routine whose schedule can't be read counts as playing motions). `length`: the motion header is `**(entry+0x34)`; its i16 at +0x34 is the frame count (overridden by the float end
 frame at entry +0x38 when that is above 0), and its float at +0x36 times 0.5 times the entry's speed (+0x28) is the
 frames advanced per 60 Hz frame. The client's clip update adds frame delay times that rate to the position and, at the
 end, decrements the plays left (+0x2C) or wraps. A looping clip reports frame count / rate; a clip that plays once
@@ -162,7 +162,7 @@ already advanced by the blend's length (ta00 shows up 10 ticks after `tlk0` star
 per tick). During the blend nothing near the actor, model or slot points to it (the trace's dumps of the model's first
 0x400 bytes, the actor's first 0x800 and the slot's objects never held its address). The entry's float at +0x18 is
 1 / its blend-in (0.1, 0.05). Each reaches the slot as a new entry, so a clip reported early has arrived once the
-slot holds a different entry under its name, or the same entry starting over (should the client reuse the memory); an idle restarting after a step that played the same clip (a turn's
+slot holds a different entry under its name; an idle restarting after a step that played the same clip (a turn's
 240-tick `idl0` step) shares the name with the finished entry it replaces. So bootleg takes a routine's clips from the schedule when the routine starts: each motion
 step is reported as a clip start on the frame its step starts, `blend_in` from the step, and a clip that later shows
 up in the slot under that name is the same clip. The idle after a gesture: the model's idle motion is not read; the

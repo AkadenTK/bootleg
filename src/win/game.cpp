@@ -109,8 +109,8 @@ Observation Game::observe() {
 
     if (event_) {
         actors_.update(event_actors(owner), obs);
-        // A routine the script is loading holds the gate until it starts. (A scheduler the script starts by name,
-        // 0x45, starts in the same update: B, every one.)
+        // A routine the script is loading holds the gate until it starts. Schedulers the script starts by name (0x45)
+        // start in the update the opcode runs (every one in B), so they are never pending.
         for (const auto& op : ops) {
             if (!op.action || (op.opcode != 0x5B && op.opcode != 0x66)) continue;
             char name[5] = {};
@@ -155,7 +155,9 @@ bool Game::closes_by_itself(int64_t message) {
     };
     uint32_t from, to;
     if (!event_message_span(word, message, from, to)) return false;
-    std::string text(std::min<uint32_t>(to - from, 0x1000), '\0');
+    // A longer text than this is taken as a prompt rather than judged on its first part.
+    if (to - from > 0x1000) return false;
+    std::string text(to - from, '\0');
     // A file that can't be read yet isn't remembered, so the next frame tries again.
     if (!client::read_bytes(file + 4 + from, text.data(), text.size())) return false;
     timed_message_ = {file, message, bootleg::closes_by_itself(text)};
