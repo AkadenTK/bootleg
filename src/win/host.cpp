@@ -54,8 +54,13 @@ std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::stri
     for (int c : st.choices) j.value(c);
     j.end_array().end_object();
     j.field("audio", m.audio);
-    if (!m.audio_file.empty()) j.field("audio_file", m.audio_file);
-    j.key("audio_offset_ms").null();
+    if (!m.audio_file.empty()) {
+        // Measured once against an outside recording (docs/verification.md, "Audio"): a sound sits this much later
+        // in audio.flac than the frame it belongs to.
+        j.field("audio_file", m.audio_file).field("audio_offset_ms", 35);
+    } else {
+        j.key("audio_offset_ms").null();
+    }
     j.key("late_frames").begin_array();
     for (int64_t f : s.late_frames) j.value(f);
     j.end_array();

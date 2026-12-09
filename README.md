@@ -100,8 +100,10 @@ repeated after 2 s.
 milliseconds per frame; it is done at the start of the next frame so it does not delay the frame being presented
 (see `docs/verification.md` for measurements).
 
-**Audio.** Not captured yet: `run.json` says `"audio": "none"`. The per-frame present times are exact, so audio
-recorded elsewhere can be aligned to the video.
+**Audio.** The game's own sound output is captured in the game process while armed and written as `audio.flac` next
+to the video, cut to the run's first frame and the video's length. `run.json` names the source and its measured offset
+(`audio_offset_ms`: a sound sits about 35 ms later in the audio file than its frame). If the audio can't be captured,
+`run.json` says `"audio": "none"`, and the per-frame present times still let audio recorded elsewhere be aligned.
 
 ## Output
 
@@ -120,7 +122,6 @@ was cut short by `disarm`, and the video file or the reason it failed.
 ## Limits
 
 - Ashita v4 only for now. Windower 4 support is planned.
-- No audio.
 - The `options` field of a choice (the rows' text) is not filled in.
 - Screen fades are not detected yet (`fade` is never written), and effects are not reported separately from routines.
 - Clip and routine `length` is left out.
