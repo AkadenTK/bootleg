@@ -32,7 +32,7 @@ Test events:
 | `moving` | B's walking actors against the video (player and NPCs walking in the introduction). | Listed while they walk or turn (1913 rows in a 22843-frame run of B). An earlier build read the wrong position and listed nothing. |
 | `fade` | Against B's video brightness (mean luma per frame). | Every detected fade matches a brightness ramp to about a frame: `out` 2558-2618 (90 to 0), `in` 2812-2872 (5 to 79), `out` 7758-7818 (94 to 6), and the introduction's slow `in` over about 300 frames. One `out` (2741-2801) runs while the screen is already black, as the script asks. Fades hold the gate (144 gated frames in B). |
 | `dialog.state` | `prompt` against each message waiting for Enter in A and B (chat log timestamps), `choice` while the choice menu shows. | Match. `showing` is never reported (see `docs/spec-notes.md`). |
-| `dialog.message` | Message numbers against the order of messages in A (15622, 15624, 15680, 15681, then 15629 or 15630 depending on the answer). | Consistent and different per message. |
+| `dialog.message` | Message numbers against the order of messages in A (15622, 15624, 15680, 15681, the choice 15628, then 15629 or 15630 depending on the answer). | Consistent and different per message; the choice has its own number (an earlier build kept the previous message's number while the choice showed). |
 | `dialog.options` | Against the choice shown in A. | `["I'd love to.", "I'm not sure it's for me."]`, rows as shown; B's `["Fight monsters!", "Go shopping.", "Find some work."]`. Rows the script hides are left out (not seen in A or B). Text is converted to UTF-8; no choice in A or B has characters outside ASCII, so the conversion is checked by unit tests on choice rows taken from the game's data (German, French, English quotes and symbols, Japanese). |
 | `gate`, `held_by` | Against what the video shows moving at each prompt in A; every press checked by `tools/check_run.py`. | All presses in A and B landed exactly `hold` (15) frames after the gate opened; no forced presses in the final runs. |
 | `press` | Against the dialog moving on and the branch the choice took: `choices 2` gave the second answer's dialog, a cursor move then the confirm on the press frame. | Correct. |
@@ -60,12 +60,20 @@ The spec's gate cases are unit tests of the gate and press logic (`tests/gate_te
 | An effect still running at 2 s | 60 | 75 |
 | A clip that never ends and never loops | never | 900, forced |
 
-All pass, as do tests for pending routines, a routine holding until it ends, a gate that reopens (the hold counts
-again), `hold N` and `manual` modes, choice answers in order, waiting for `choose N`, a press that didn't take
+All pass, as do tests for pending routines, a routine holding until it ends, a gate that stays open once it opened
+(an idle restart and a fade during the hold don't close it), a new message during the hold starting a new gate, `hold N` and `manual` modes, choice answers in order, waiting for `choose N`, a press that didn't take
 (repeated after 60 frames), and a clip that starts and finishes within one update.
 
-In game (A), the choice opens one frame after the NPC begins a gesture routine; the gate held for the routine, its
-clip and the idle that restarts after it, and opened 136 frames after the choice appeared.
+In game (A, answer 2), the choice opens one frame after the NPC begins a gesture routine; the gate held for the
+routine and its clip and opened 44 frames after the choice appeared. The NPC's idle restarted 3 frames later and did
+not close it again. Each of the five prompts and the choice opened its gate once. In B, each of 34 prompts opened
+its gate once, with no forced press. One prompt shows what opening once costs: message 7417's gate opened three
+frames before the script started two effects; bootleg pressed 15 frames later, the client took none of that press or
+its three retries, and the message closed by itself at clock 1174, as in a run where the effects closed the gate.
+
+A run's gate also forgets what it followed when an event ends: an idle that restarted just before event 3504 ended
+was never seen again (actors are followed only during events) and held every prompt of the next event until the
+30 s timeout. Unit-tested.
 
 ## Present intervals, capture on and off
 

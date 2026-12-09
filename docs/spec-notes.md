@@ -13,7 +13,16 @@ which section it concerns.
 3. **Gate on the press row** ("Timeline", `gate`). The update that takes a press can close the prompt in the same
    frame, which would drop the `gate` field from the press row. bootleg keeps `gate` on the press row, so a forced
    press shows `held_by`.
-4. **Gate that opens, closes and opens again** ("The advance gate"). The hold counts from the most recent opening.
+4. **The gate opens once per prompt** ("The advance gate"). Once the gate opens for a prompt or choice, it stays open
+   until the press, even if something starts during the hold; only a new message or choice is a new prompt, with a
+   gate of its own. The case this is for: after a gesture ends, the client leaves the actor still for a few frames,
+   then restarts its idle (measured gaps from a gesture's last clip ending to the idle starting: 3 and 9 frames in A,
+   4 to 24 frames in B). The gate opened in that gap, and the idle restart, a looping clip that holds under rule 1,
+   closed it again, so the gate opened twice for one prompt (event 3504: twice for the choice, twice for the message
+   after it). An idle restart that comes after the gate opened therefore no longer holds it; one that comes before
+   still does. Proposed: say that the gate opens once per prompt, or that the gate stays closed for the gap before
+   an idle restart (which would contradict the gate case "a 40-frame clip opens at 20" unless the case includes the
+   restart).
 5. **Smallest hold** ("Hold, then press"). The press is decided at the end of the frame before it, so `hold` is at
    least 1 frame. `hold N` mode with N = 0 presses on the frame after the prompt appears.
 6. **Timeout** ("Timeout"). Counted as 900 frames from the frame the prompt appears, not 30 s of present time, so it

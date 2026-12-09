@@ -1,7 +1,7 @@
 # Cutscene capture: shared spec
 
 Version 0 (draft, 2026-12-08; clarified the same day: frame numbering, clock steps, choice numbers, video default,
-routines and clips; clock steps as measured on retail).
+routines and clips; clock steps as measured on retail; when a clip starts and ends).
 
 This spec says what a Final Fantasy XI client, or a plugin running inside one, does to record an event (a cutscene
 or an NPC conversation) frame by frame. It covers the video, a timeline with one row per frame, a text stamp drawn
@@ -33,6 +33,12 @@ anything internally.
 - **Clip.** A body animation from the DATs that plays on an entity's skeleton (`idl0`, `or20`, `tlk0`'s clips).
   A clip made of one DAT motion per skeleton part (`or20`, `or21`, `or22`) is one clip, reported by its part-0 name
   (`or20`). Clips start either from a routine or by themselves (an idle restarting after a gesture).
+  A clip **starts** on the first frame it moves the body: the frame its blend-in begins, which for a routine's step is
+  the step's own start. Its clip time also starts there. It **ends** `finished` on the frame its step's duration is
+  reached (a step that plays its whole length is `finished` even when the next step takes over on the same frame),
+  `replaced` when something takes over before that, `stopped` when it's stopped. The clip that follows a gesture (the
+  idle) starts on the frame its blend from the gesture begins. `blend_in` gives the blend-in in 60 Hz frames when the
+  DAT gives one.
 - **Effect.** A visual effect started on an entity (particles, colour changes, model effects), by its four-character
   DAT name.
 - **Looping clip.** A clip that restarts from its first frame by itself until something replaces or stops it.
@@ -111,7 +117,7 @@ Every frame after that has one row. Fields that would be empty are left out.
 | `event` | while an event runs | Event id, the entity that owns it (server id, hex), and the event clock. |
 | `event_begin` / `event_end` | on those frames | `{"id": 615}`; `event_end` adds `"why": "finished" \| "server" \| "player"`. |
 | `packets` | when any | Event packets that arrived during this frame's update: 0x032-0x034 in, 0x05B and 0x05C out. |
-| `starts` | when any | Routines, clips and effects that started on this frame on any event actor: `kind` (`routine`, `clip`, `effect`), `name`, the entity and its name. A clip names the `routine` that played it, if any, and says whether it `loops`. `length` is the length in 60 Hz frames when the DAT gives one. |
+| `starts` | when any | Routines, clips and effects that started on this frame on any event actor: `kind` (`routine`, `clip`, `effect`), `name`, the entity and its name. A clip names the `routine` that played it, if any, says whether it `loops`, and gives its `blend_in`. `length` is the length in 60 Hz frames when the DAT gives one. |
 | `ends` | when any | Same, for ones that ended, with `why`: `finished`, `replaced` or `stopped`. |
 | `loops` | when any | A looping clip finished a cycle on this frame; `count` is the cycles completed since it started. |
 | `camera` | while an event runs | `"moving"` while the event moves the camera, `"still"` otherwise. |

@@ -181,14 +181,32 @@ TEST(gate_routine_holds_until_it_ends) {
     CHECK_EQ(s.rows[50].gate->held_by[0], std::string("routine 0x010E7001 oro1"));
 }
 
-TEST(gate_reopens_restarts_hold) {
-    // The gate opens at 0, closes at 5 for a fade, reopens at 10: the hold counts from 10.
+TEST(gate_opens_once_per_prompt) {
+    // The gate opens at 0; an idle that restarts at 3 and a fade at 5 don't close it again, so the press is at 15.
     Sim s;
     s.run(0, 40, [&](int64_t f, Observation& o) {
         prompt(s, f, o);
+        if (f == 3) o.starts.push_back(clip("idl0", true, 93));
         if (f >= 5 && f < 10) o.fade = Fade::Out;
     });
-    CHECK_EQ(s.first_press(), 25);
+    CHECK_EQ(s.first_press(), 15);
+    for (int f = 0; f < 15; ++f) CHECK(s.rows[size_t(f)].gate->state == GateState::Open);
+}
+
+TEST(gate_new_message_is_a_new_prompt) {
+    // The gate opened for message 1 at 0; message 2 appears at 5 while a clip runs, so the gate closes and the hold
+    // counts again from when it settles.
+    Sim s;
+    std::string err;
+    apply_setting(s.session.settings(), "hold", "30", err);
+    s.run(0, 80, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        if (f >= 5) o.dialog.message = 2;
+        if (f == 5) o.starts.push_back(clip("gest", false, 40));
+        if (f == 25) o.ends.push_back({0x010E7001, Kind::Clip, "gest", EndWhy::Finished});
+    });
+    CHECK(s.rows[5].gate->state == GateState::Closed);
+    CHECK_EQ(s.first_press(), 55);
 }
 
 TEST(mode_hold_n) {
@@ -260,4 +278,16 @@ TEST(gate_start_and_finish_same_frame) {
     });
     CHECK_EQ(s.first_press(), 15);
     CHECK(s.rows[3].gate->state == GateState::Open);
+}
+
+TEST(gate_forgets_motions_after_the_event) {
+    // An idle restarts just before the event ends and is never seen again; the next event's prompt isn't held by it.
+    Sim s;
+    s.run(0, 10, [&](int64_t f, Observation& o) {
+        if (f == 5) o.starts.push_back(clip("idl0", true, 93));
+    });
+    s.run(10, 20, [&](int64_t, Observation& o) { o.event.reset(); });
+    s.run(20, 60, [&](int64_t f, Observation& o) { prompt(s, f, o, 20); });
+    CHECK_EQ(s.first_open(), 20);
+    CHECK_EQ(s.first_press(), 35);
 }

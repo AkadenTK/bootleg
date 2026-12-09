@@ -66,7 +66,8 @@ found by `0F BF 44 24 04 3D DA 00 00 00 0F 87` (0xDB opcodes). bootleg replaces 
 restores them, runs the replaced instruction and jumps back. The hook is removed on unload (from the game thread, so
 nothing is inside the stub). `on_opcode` records the VM, its owner, the opcode and the execution pointer, and:
 
-- for message opcodes 0x1D and 0x48 (operand 1), 0x2B and 0x49 (operand 5), 0xB0 (operand 10): the message number,
+- for message opcodes 0x1D and 0x48 (operand 1), the open-choice opcode 0x24 (operand 1, the message holding the
+  choice's title and rows; operand 3 is the default row and operand 5 the hidden-row mask), 0x2B and 0x49 (operand 5), 0xB0 (operand 10): the message number,
   read through the client's operand reader (found by following the call in the 0x1D handler,
   `6A 00 50 6A 00 6A 01 8B CE E8 [rel32] 50 6A 01 E8`), which resolves script variables;
 - for 0x5B and 0x66 (load a routine's motions, then start it): the routine's 4cc at operand 11, read through the

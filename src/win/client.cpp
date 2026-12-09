@@ -138,10 +138,11 @@ uint8_t* g_stub = nullptr;
 uint8_t g_saved[5] = {};
 std::vector<OpcodeRecord> g_records; // touched only on the game thread
 
-// Where each message-printing opcode keeps its message number.
+// Where each opcode that prints a message or opens a choice keeps the message number.
 int message_operand(uint16_t opcode) {
     switch (opcode) {
     case 0x1D: case 0x48: return 1;
+    case 0x24: return 1; // the choice: its own message (title and rows)
     case 0x2B: case 0x49: return 5;
     case 0xB0: return 10;
     default: return 0;
