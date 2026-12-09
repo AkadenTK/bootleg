@@ -1,6 +1,6 @@
 # Cutscene capture: shared spec
 
-Version 0 (draft, 2026-12-08).
+Version 0 (draft, 2026-12-08; clarified the same day: frame numbering, clock steps, choice numbers).
 
 This spec says what a Final Fantasy XI client, or a plugin running inside one, does to record an event (a cutscene
 or an NPC conversation) frame by frame. It covers the video, a timeline with one row per frame, a text stamp drawn
@@ -21,7 +21,9 @@ anything internally.
   executes the event's script. Script waits count 60 Hz frames, so at 30 fps the clock normally moves by 2 per frame.
   The clock is what the client's script timing actually counted, not a number derived from the frame count. When the
   two drift apart, the timeline must show it.
-- **Frame.** One presented frame. Frame numbers start at 0 when recording starts and never reset during a run.
+- **Frame.** One presented frame. Frame numbers start at 0 when capture is armed and never reset while it stays
+  armed, so pre-roll frames already carry their final number. A run's first frame is therefore usually not 0:
+  `run.json` records it as `first_frame`, and a frame's index in `video.mkv` is `frame - first_frame`.
 - **Event actor.** An entity the running event names, plus the player.
 - **Motion.** A character animation playing on an entity. It has a **routine name**, the four-character name the
   game's DAT files give it (`idl0`, `tlk0`, `kesu`). Implementations report the name exactly as the DAT spells it,
@@ -33,9 +35,11 @@ anything internally.
 ## Frame rate
 
 While capture is on, the client presents at **30 fps** and runs **one game update per presented frame**. Everything
-that starts or ends during an update belongs to the frame that update produces. When a frame takes longer than
-1/30 s, the frame still holds one update; the delay shows up in the present times and the event clock, not as a
-skipped frame.
+that starts or ends during an update belongs to the frame that update produces. Each update advances the game by a
+whole number of 60 Hz frames: the real time since the last update, converted to 60 Hz frames with the remainder carried
+to the next update. An on-time frame advances exactly 2, a late one 3 or more, never 1 or a fraction. When a frame takes
+longer than 1/30 s, it still holds one update; the delay shows up in the present times and a bigger clock step, not as
+a skipped frame. Everything the event drives (script, motions, camera, fades, effects) runs on that same clock.
 
 ## Recording
 
@@ -54,7 +58,7 @@ event's end. `pre` and `post` default to 2 s.
 | `video.mkv` | Lossless video, every frame a keyframe (FFV1, or H.264 lossless with keyint 1). One video frame per presented frame, at the back buffer's size. Container timestamps are present times relative to the run's first frame. |
 | audio | The client's own audio in sync, muxed into `video.mkv` or written as `audio.flac` next to it. An implementation that cannot capture audio records that in `run.json` (`"audio": "none"`). The present times let a tool add audio recorded elsewhere. |
 | `timeline.jsonl` | One JSON object per line: a header, then one row per frame (below). |
-| `run.json` | Written at the end: implementation name and version, spec version, back buffer size, frame count, events in the run, settings used, audio source, and any frames the implementation knows are wrong. |
+| `run.json` | Written at the end: implementation name and version, spec version, back buffer size, `first_frame`, frame count, events in the run, settings used, audio source and its measured offset, and any frames the implementation knows are wrong or late. |
 
 Encoding may happen in an external program (`ffmpeg`, path set by the user). Implementations must not change frame
 pacing by reading frames back: read back asynchronously, and report in their verification document the present
@@ -101,7 +105,7 @@ Every frame after that has one row. Fields that would be empty are left out.
 | `fade` | when any | `"out"` or `"in"` while a screen fade runs. |
 | `dialog` | while an event runs | `state`: `none`, `showing` (shown, no prompt), `prompt` (fully shown, waiting for the player), `choice` (a choice menu is open). `message`: the message number, when known. `options`: the choice rows' text, when known. |
 | `gate` | while `dialog.state` is `prompt` or `choice` | `closed` (with `held_by`), `open`, or `waiting` (choice open and no answer left). |
-| `press` | on the frame of a press | `kind`: `advance` or `choice` (with `"value": N`); `forced` when the timeout pressed it. |
+| `press` | on the frame of a press | `kind`: `advance` or `choice` (with `"value": N`); `forced` when the timeout pressed it. For a choice this is the frame of the confirming press; cursor moves before it are not presses. |
 | `pause` | while waiting | `{"reason": "choice"}` on every frame spent waiting for an outside answer, so tools can skip that span. |
 | `stamp` | when the stamp is on | The exact stamp text drawn on this frame. |
 
@@ -116,6 +120,7 @@ The gate is **open** when every one of these is settled:
    the first loop end at or after max(one full cycle, 2 s) from its start: a 3 s loop after one cycle, a 0.5 s loop
    after four, a 0.7 s loop after three (2.1 s). An idle loop that started long ago is therefore already settled.
 2. **Schedulers and effects** started during the event: ended, or running for 2 s.
+   A motion, scheduler or effect the event has asked for but that hasn't started yet holds the gate as pending.
 3. **Camera**: `still`.
 4. **Scripted movement**: no entity in `moving`.
 5. **Fades**: none running.
@@ -123,7 +128,8 @@ The gate is **open** when every one of these is settled:
 **Hold, then press.** On the frame the gate opens, the row has `"gate": {"state": "open"}` and the stamp shows `GATE`.
 The client waits `hold` frames (default 15) and presses on the next frame, through the same input handling a real
 key press goes through. The stamp shows `ADV`. For a choice, the client selects the next answer from the `choices`
-list and confirms it, the same way. With no answer left, the gate state is `waiting`, the stamp shows `CHOICE`, and
+list and confirms it, the same way. Choice numbers count the rows as shown, from 1 at the top; rows the script hides
+are not counted. With no answer left, the gate state is `waiting`, the stamp shows `CHOICE`, and
 the client waits for a `choose N` command, marking `pause` on each frame.
 
 **Timeout.** If the gate stays closed for 30 s, the client presses anyway, with `"forced": true`, and the stamp shows
