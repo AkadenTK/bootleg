@@ -75,4 +75,19 @@ bool closes_by_itself(std::string_view message) {
     return timed;
 }
 
+bool event_message_span(const std::function<std::optional<uint32_t>(uint32_t at)>& word, int64_t number,
+                        uint32_t& from, uint32_t& to) {
+    const std::optional<uint32_t> size = word(0), first = word(4);
+    // The client looks up numbers up to (first offset - 4) / 4; the text of the last one runs to the end of the file.
+    if (!size || !first || *first < 8 || *first > *size - 4 || number < 0 || uint64_t(number) > (*first - 4) / 4)
+        return false;
+    const uint32_t n = uint32_t(number);
+    const std::optional<uint32_t> start = word(4 + n * 4);
+    const std::optional<uint32_t> end = (n + 1) * 4 < *first ? word(8 + n * 4) : std::optional<uint32_t>(*size - 4);
+    if (!start || !end || *start < *first || *end <= *start || *end > *size - 4) return false;
+    from = *start;
+    to = *end;
+    return true;
+}
+
 } // namespace bootleg

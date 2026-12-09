@@ -101,7 +101,7 @@ everything on screen has settled: the routines running on the event's actors (en
 sequences and fades the script starts by name), their clips (a clip that plays once when it ends; a looping clip,
 including an idle that restarts after a gesture, once it has played for at least one cycle and 2 seconds counted
 from that restart), anything the event has asked for that has not started yet, the camera, scripted movement
-(walking, and turning until the actor faces its new heading), and screen fades. It waits `hold` frames after the gate opens, then presses. If the gate
+(walking, and turning until the actor is within 2 degrees of its new heading), and screen fades. It waits `hold` frames after the gate opens, then presses. If the gate
 stays closed for 30 s (900 frames) it presses anyway and marks the press as forced. A choice with no answer left waits
 for `choose N`; those frames are marked as a pause in the timeline. If a press does not move the dialog on, it is
 repeated after 2 s.

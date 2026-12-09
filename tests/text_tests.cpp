@@ -2,6 +2,9 @@
 // host's iconv (code page 932), as the client build decodes them with Windows'.
 #include <iconv.h>
 
+#include <cstring>
+#include <vector>
+
 #include "check.h"
 #include "core/text.h"
 
@@ -71,4 +74,44 @@ TEST(text_timed_message_closes_by_itself) {
     // No code at all: the message state decides, as before.
     CHECK(!closes_by_itself("Plain."sv));
     CHECK(!closes_by_itself(""sv));
+}
+
+// A loaded event message file with three messages: length word, offsets from the end of it, texts.
+TEST(text_event_message_span) {
+    const std::string texts[] = {std::string("A.\x7f" "1\x00\x07", 6), std::string("Bb.\x7f" "4\x05\x00\x07", 8), "C"};
+    std::vector<uint32_t> words = {0, 3 * 4};  // length (filled in below), first offset
+    uint32_t at = 3 * 4;
+    std::string body;
+    for (int i = 0; i < 3; ++i) {
+        if (i) words.push_back(at);
+        body += texts[i];
+        at += uint32_t(texts[i].size());
+    }
+    std::string file(words.size() * 4, '\0');
+    std::memcpy(file.data(), words.data(), file.size());
+    file += body;
+    const uint32_t size = uint32_t(file.size());
+    std::memcpy(file.data(), &size, 4);
+    auto word = [&](uint32_t a) -> std::optional<uint32_t> {
+        if (a + 4 > file.size()) return std::nullopt;
+        uint32_t v;
+        std::memcpy(&v, file.data() + a, 4);
+        return v;
+    };
+    // The client's own bound, (first - 4) / 4, lets it reach the last message (number 2 here).
+    uint32_t from = 0, to = 0;
+    std::vector<std::string> got;
+    for (int64_t n = 0; n < 3; ++n) {
+        CHECK(event_message_span(word, n, from, to));
+        got.push_back(file.substr(4 + from, to - from));
+    }
+    CHECK_EQ(got[0], texts[0]);
+    CHECK_EQ(got[1], texts[1]);
+    CHECK_EQ(got[2], texts[2]);
+    CHECK(!closes_by_itself(got[0]));
+    CHECK(closes_by_itself(got[1]));
+    CHECK(!event_message_span(word, 3, from, to));
+    CHECK(!event_message_span(word, -1, from, to));
+    // A file that can't be read.
+    CHECK(!event_message_span([](uint32_t) { return std::optional<uint32_t>(); }, 0, from, to));
 }

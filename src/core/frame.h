@@ -7,7 +7,7 @@
 
 namespace bootleg {
 
-enum class Kind { Routine, Clip, Effect };
+enum class Kind { Routine, Clip, Effect }; // Effect: in the spec, but no host reports one (README, "Limits")
 enum class EndWhy { Finished, Replaced, Stopped };
 enum class EventEndWhy { Finished, Server, Player };
 enum class DialogState { None, Showing, Prompt, Choice };

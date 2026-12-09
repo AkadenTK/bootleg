@@ -22,8 +22,9 @@ GateResult Gate::update(const Observation& obs) {
 
     // Ends apply before this frame's starts (a routine replaced by another is gone before it starts; a step that
     // ends as a clip of the same name restarts, like an idle after a step that played it, ends the step), except an
-    // end of something that also started this frame and has no running one left to end: it started and finished
-    // within one update, so that end applies after the start.
+    // end of something that also started this frame when there is no older one for it to end (none followed, and the
+    // end isn't a replacement of one the gate never saw start): it started and finished within one update, so that
+    // end applies after the start.
     std::vector<bool> after(obs.ends.size(), false);
     std::set<Key> ended_before;
     for (size_t i = 0; i < obs.ends.size(); ++i) {
@@ -32,7 +33,8 @@ GateResult Gate::update(const Observation& obs) {
         bool started = false;
         for (const Start& s : obs.starts) started = started || (s.entity == e.entity && s.kind == e.kind && s.name == e.name);
         if (!started) continue;
-        if (items_.count(key) && !ended_before.count(key)) ended_before.insert(key);
+        const bool older = items_.count(key) || e.why == EndWhy::Replaced;
+        if (older && !ended_before.count(key)) ended_before.insert(key);
         else after[i] = true;
     }
     for (size_t i = 0; i < obs.ends.size(); ++i)

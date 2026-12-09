@@ -122,7 +122,7 @@ bool find(Addresses& a, std::string& missing) {
     const std::vector<uintptr_t> lookups = scan(code, size, "8B 4C 24 04 8B 04 8D ?? ?? ?? ?? 85 C0 74 10 83 F9 0B 7D 0B "
                                                             "8B 4C 24 08 51 FF D0 83 C4 04 C3");
     if (lookups.size() == 1) {
-        const uintptr_t lookup = u32_at(u32_at(lookups[0] + 0x07) + 4);
+        const uintptr_t lookup = read<uint32_t>(u32_at(lookups[0] + 0x07) + 4);
         static const uint8_t kLoad[] = {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x0D};
         if (lookup >= code && lookup + 10 <= code + size && std::memcmp(reinterpret_cast<const void*>(lookup), kLoad, 6) == 0)
             a.event_messages = u32_at(lookup + 6);

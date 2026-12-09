@@ -110,7 +110,8 @@ Observation Game::observe() {
     if (event_) {
         actors_.update(event_actors(owner), obs);
         // A routine the script is loading holds the gate until it starts: the load-routine opcodes run again each
-        // update until it has loaded; a scheduler the script starts by name (0x45) usually starts in the same update.
+        // update until it has loaded. A scheduler the script starts by name (0x45) runs once, so it is pending only
+        // on that update; it has always started in the same update (B).
         for (const auto& op : ops) {
             if (!op.action || (op.opcode != 0x5B && op.opcode != 0x66 && op.opcode != 0x45)) continue;
             char name[5] = {};
@@ -145,16 +146,16 @@ Observation Game::observe() {
 bool Game::closes_by_itself(int64_t message) {
     if (message < 0 || !a_.event_messages) return false;
     if (message == timed_message_.first) return timed_message_.second;
-    // The loaded event message file: its length, then one offset per message (from the end of the length word),
-    // then the messages, already decoded (docs/INTERNALS.md, "Timed text"). The client looks up numbers up to
-    // (first offset - 4) / 4.
+    // The event message file loaded for the zone, already decoded (docs/INTERNALS.md, "Timed text").
     const uintptr_t file = read<uintptr_t>(a_.event_messages);
-    const uint32_t size = file ? read<uint32_t>(file) : 0;
-    const uint32_t first = file ? read<uint32_t>(file + 4) : 0;
-    if (first < 8 || first > size || uint64_t(message) > (first - 4) / 4) return false;
-    const uint32_t from = read<uint32_t>(file + 4 + uint32_t(message) * 4);
-    const uint32_t to = uint32_t(message + 1) * 4 < first ? read<uint32_t>(file + 8 + uint32_t(message) * 4) : size - 4;
-    if (to <= from || to > size) return false;
+    if (!file) return false;
+    auto word = [file](uint32_t at) -> std::optional<uint32_t> {
+        uint32_t v;
+        if (!client::read_bytes(file + at, &v, sizeof v)) return std::nullopt;
+        return v;
+    };
+    uint32_t from, to;
+    if (!event_message_span(word, message, from, to)) return false;
     std::string text(std::min<uint32_t>(to - from, 0x1000), '\0');
     // A file that can't be read yet isn't remembered, so the next frame tries again.
     if (!client::read_bytes(file + 4 + from, text.data(), text.size())) return false;

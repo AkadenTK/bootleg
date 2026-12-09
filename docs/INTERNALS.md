@@ -161,7 +161,7 @@ already advanced by the blend's length (ta00 shows up 10 ticks after `tlk0` star
 per tick). During the blend nothing near the actor, model or slot points to it (the trace's dumps of the model's first
 0x400 bytes, the actor's first 0x800 and the slot's objects never held its address). The entry's float at +0x18 is
 1 / its blend-in (0.1, 0.05). Each reaches the slot as a new entry, so a clip reported early has arrived once the
-slot holds a different entry under its name; an idle restarting after a step that played the same clip (a turn's
+slot holds a different entry under its name, or the same entry starting over (should the client reuse the memory); an idle restarting after a step that played the same clip (a turn's
 240-tick `idl0` step) shares the name with the finished entry it replaces. So bootleg takes a routine's clips from the schedule when the routine starts: each motion
 step is reported as a clip start on the frame its step starts, `blend_in` from the step, and a clip that later shows
 up in the slot under that name is the same clip. The idle after a gesture: the model's idle motion is not read; the
@@ -199,8 +199,9 @@ and blend-out 20). Read from the game's own files first (`ROM/70/114.DAT` and ot
 `tlk0`, `thk1`, `pas0`; the same bytes are in memory), then from Gondebaud's schedules live. Every scheduler task is a
 routine, the ones the script starts by name with 0x45 (load and start a scheduler on two entities, 4cc in operand 11)
 included: scene schedules `s000`-`s028`, fades, `ovl1`. An earlier build reported those as effects and let them go
-after 2 s; the spec's routine is the named sequence the script asks for. A load-routine opcode (0x5B, 0x66, and 0x45,
-which usually starts its task in the same update) whose routine hasn't started is reported as pending, with the
+after 2 s; the spec's routine is the named sequence the script asks for. A load-routine opcode (0x5B, 0x66, run again every
+update until loaded, and 0x45, run once and pending only on that update) whose routine hasn't started is reported as
+pending, with the
 routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
 
 An earlier build named a routine by entity +0x1EC (the 4cc of the action the entity was last told to perform) and

@@ -249,6 +249,21 @@ TEST(gate_restart_and_finish_in_one_update) {
     CHECK_EQ(s.first_open(), 0);
 }
 
+TEST(gate_step_replaces_a_clip_it_never_saw_start) {
+    // The NPC's idle was playing before the event (the gate never saw it start); a turn's idl0 step replaces it in
+    // the same update. The end is the old idle's: the step holds the gate until it finishes.
+    Sim s;
+    s.run(0, 60, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        if (f == 0) {
+            o.ends.push_back({0x010E7001, Kind::Clip, "idl0", EndWhy::Replaced});
+            o.starts.push_back(clip("idl0", false, 40));
+        }
+        if (f == 20) o.ends.push_back({0x010E7001, Kind::Clip, "idl0", EndWhy::Finished});
+    });
+    CHECK_EQ(s.first_open(), 20);
+}
+
 TEST(gate_text_that_closes_by_itself) {
     // A message that closes by itself shows as `showing`: no gate, no press, whatever runs.
     Sim s;

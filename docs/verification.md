@@ -139,6 +139,8 @@ resolution is about one frame (33 ms) and it relies on the reference recording's
 - A routine's `length` is the length the game data gives it; the script can stop it sooner or hold it longer (two
   scene sequences in B ran 33 and 124 ticks over).
 - `effect` is never reported (see `starts` / `ends` above).
+- A routine holds the gate until it ends, the sequences the script starts by name included. One that runs to the end
+  of its event (not seen in A or B) would hold every prompt during it until the 30 s forced press.
 - A turn is `moving` until the drawn heading is within 2 degrees of where the turn ends; the last degrees of the ease
   are not counted.
 - The text conversion was not seen on a real choice with accented or Japanese text in game (none in A or B); it is

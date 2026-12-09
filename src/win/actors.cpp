@@ -122,9 +122,12 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     c.started = tick_;
     c.routine = routine;
     // A clip reported before it reaches the slot replaces the entry the slot holds now; it has reached the slot
-    // once the slot holds another entry under its name (an idle restarting after a step that played the same
-    // clip has the same name as the entry it replaces).
-    if (!c.seen) c.entry = was.entry;
+    // once the slot holds another entry under its name, or that entry starts over (an idle restarting after a step
+    // that played the same clip has the same name as the entry it replaces). Until then `time` is the old entry's.
+    if (!c.seen) {
+        c.entry = was.entry;
+        c.time = was.time;
+    }
     a.clip = c;
 }
 
@@ -159,7 +162,9 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
     if (!was.seen) {
         // Still blending in, unless it has been far too long: then the slot is right after all.
         const bool overdue = tick_ - was.started > std::max(was.blend_in, 10) + 20;
-        if (now.name == was.name && (queue != was.entry || overdue)) {
+        // A new entry, or the same entry starting over (the client may reuse the replaced entry's memory).
+        const bool arrived = queue != was.entry || now.time + 1e-4f < was.time;
+        if (now.name == was.name && (arrived || overdue)) {
             was.seen = true; // its blend-in is over
             was.entry = queue;
             was.time = now.time;
