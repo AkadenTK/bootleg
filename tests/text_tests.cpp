@@ -66,8 +66,8 @@ TEST(text_timed_message_closes_by_itself) {
     CHECK(closes_by_itself("In the Gustaberg Mountains of\x07Southern Quon lies the industrial Republic of Bastok.\x7f" "4\x05\x00\x07"sv));
     CHECK(!closes_by_itself("Hey, Gwill!\x07Is it true? You really saw Captain Volker!?\x7f" "1\x00\x07"sv));
     CHECK(!closes_by_itself("I, Gondebaud, am an esteemed member of the storied Jeuno Institute.\x7f" "1\x00\x07"sv));
-    // A page that waits for the player before a timed one still waits.
-    CHECK(!closes_by_itself("First page.\x7f" "1\x07Second page.\x7f" "4\x05\x00\x07"sv));
+    // A short timed pause, then the prompt (Ghelsba Outpost 7701; every message with both codes has them this way).
+    CHECK(!closes_by_itself("Your time in the battlefield is up!\x07Now exiting...\x7f" "4\x01\x7f" "1\x00\x07"sv));
     // No code at all: the message state decides, as before.
     CHECK(!closes_by_itself("Plain."sv));
     CHECK(!closes_by_itself(""sv));

@@ -206,7 +206,8 @@ TEST(gate_idle_restart_during_hold) {
 TEST(gate_idle_restart_counts_from_restart) {
     // Event 3504 from the side: a turn played idl0 as a 240-tick step earlier in the event; after a gesture the idle
     // restarts at frame 0 with its own 93-tick cycle. It settles at its second loop end (186 ticks, frame 93), not
-    // its first.
+    // its first. This guards the gate's side only: the reported bug was the tracker giving the restart the step's
+    // 240 as its cycle (src/win, checked in game: docs/verification.md).
     Sim s;
     s.run(-200, 150, [&](int64_t f, Observation& o) {
         if (f >= 0) prompt(s, f, o);
@@ -230,6 +231,22 @@ TEST(gate_idle_restart_as_its_step_ends) {
     });
     CHECK(s.rows[120].gate->state == GateState::Closed);
     CHECK_EQ(s.first_open(), 64);
+}
+
+TEST(gate_restart_and_finish_in_one_update) {
+    // A running clip ends, and a new one of the same name starts and finishes, all in one update: the first end is
+    // the old one's, the second the new one's, and nothing is left holding the gate.
+    Sim s;
+    s.run(-10, 30, [&](int64_t f, Observation& o) {
+        if (f >= 0) prompt(s, f, o);
+        if (f == -10) o.starts.push_back(clip("ta00", false, 40));
+        if (f == 0) {
+            o.ends.push_back({0x010E7001, Kind::Clip, "ta00", EndWhy::Replaced});
+            o.starts.push_back(clip("ta00", false, 2));
+            o.ends.push_back({0x010E7001, Kind::Clip, "ta00", EndWhy::Finished});
+        }
+    });
+    CHECK_EQ(s.first_open(), 0);
 }
 
 TEST(gate_text_that_closes_by_itself) {

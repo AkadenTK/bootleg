@@ -97,10 +97,13 @@ opcode 0x23. Every message opcode (0x1D, 0x2B, 0x48, 0x49, 0xB0) looks its text 
 `GetEventMessage(1, number)`, a table of lookup functions found by
 `8B 4C 24 04 8B 04 8D [table] 85 C0 74 10 83 F9 0B 7D 0B 8B 4C 24 08 51 FF D0 83 C4 04 C3`; entry 1 begins
 `mov eax, [esp+4]; mov ecx, [file]` and `file` holds a pointer to the event message file loaded for the zone, already
-decoded: a length word, then one offset per message from the end of that word (count = (first offset - 4) / 4), then
-the texts. bootleg reads the shown message's text there once per message: `7F 34` and no `7F 31` is `showing`,
-anything else with the state at 1 is `prompt`. Checked against the game's own message files (`ROM/25/44.DAT` for
-zone 235, XOR 0x80) and live during B.
+decoded: its length, then one offset per message from the end of that word, then the texts (the client looks up
+numbers up to (first offset - 4) / 4). bootleg reads the shown message's text there once per message: `7F 34` and no
+`7F 31` is `showing`, anything else with the state at 1 is `prompt`. In the English zone message files, 317 messages
+close by themselves and 2,948 carry both codes, always `7F 34 N` (N 0 or 1) followed by `7F 31`: a pause, then a
+prompt. Checked against the game's own message files (file 6420 + zone, `ROM/25/44.DAT` for zone 235, XOR 0x80) and
+live during B. The signature is optional: without it every shown message is a `prompt`, and `/bootleg debug` shows
+`"timed_text": false`.
 
 The choice's text: the open-choice opcode 0x24 copies it from a buffer found by
 `6A 05 8B CD 89 44 24 28 BE [buffer] 8D 7C 24 2C`: the title, 0x0B, then the rows separated by 0x07, with 0x7F starting
@@ -145,7 +148,8 @@ skeleton part from +0x20, 0x14 apart; each slot's +0x08 is the motion queue entr
 +0x30 the DAT name (4 characters), +0x34 the motion resource. A clip is the set of entries on all parts; bootleg
 follows part 0 and reports its name: a new name is a start (and the old one, unless it had ended, ends `replaced`),
 mode 0xFFFFFFFF is an end `finished`, and a looping entry whose frame position goes backwards completed a cycle. A
-clip that starts while a routine runs on the actor names that routine. `length`: the motion header is `**(entry+0x34)`; its i16 at +0x34 is the frame count (overridden by the float end
+clip that starts while a routine that plays motions runs on the actor names that routine (scene sequences and fades
+play none). `length`: the motion header is `**(entry+0x34)`; its i16 at +0x34 is the frame count (overridden by the float end
 frame at entry +0x38 when that is above 0), and its float at +0x36 times 0.5 times the entry's speed (+0x28) is the
 frames advanced per 60 Hz frame. The client's clip update adds frame delay times that rate to the position and, at the
 end, decrements the plays left (+0x2C) or wraps. A looping clip reports frame count / rate; a clip that plays once
@@ -219,7 +223,8 @@ video's brightness (docs/verification.md).
 **Movement.** An event actor whose position or heading (actor +0x34) changes between frames is `moving`. A turn sets
 that heading to where the turn ends in one update; the heading drawn is a float at skeleton actor +0x620 (repeated at
 +0x68C), which eases toward it, closing about a quarter of the gap per frame at 30 fps. The actor is also `moving`
-while the two differ by more than 2 degrees: a quarter turn is listed for about 13 frames. Found by watching
+while the two differ by more than 2 degrees and the drawn heading still changes (an actor the client stops drawing
+might stop easing): a quarter turn is listed for about 13 frames. Found by watching
 Gondebaud's and the player's actor objects every frame through their turns at the start of event 3504 (dev plugin),
 and checked against the video.
 

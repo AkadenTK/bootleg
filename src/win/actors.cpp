@@ -23,6 +23,8 @@ constexpr float kMoveEpsilon = 0.0005f;
 // A turn eases the drawn heading toward the new one; the actor is turning while the two differ by more than this
 // (2 degrees: a quarter turn takes about 13 frames to get there at 30 fps).
 constexpr float kTurnEpsilon = 0.035f;
+// ... and while it still eases: at 2 degrees off it moves about half a degree a frame.
+constexpr float kTurnStepEpsilon = 0.0005f;
 
 // The difference between two headings in radians, wrapped to [-pi, pi].
 float heading_gap(float a, float b) {
@@ -73,10 +75,13 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
         if (actor) client::read_bytes(actor + client::actor::kPosition, pos, sizeof pos);
         bool moved = false;
         for (int k : {0, 1, 2, 4, 5, 6}) moved = moved || std::fabs(pos[k] - a.pose[k]) > kMoveEpsilon;
+        // An actor the client stops drawing (out of view) stops easing: only a heading that is still easing counts.
         if (actor && is_skeleton(actor)) {
             const float drawn = read<float>(actor + client::actor::kDrawnHeading);
-            if (std::isfinite(drawn) && std::isfinite(pos[5]) && std::fabs(heading_gap(drawn, pos[5])) > kTurnEpsilon)
+            const bool easing = std::fabs(heading_gap(drawn, a.drawn_heading)) > kTurnStepEpsilon;
+            if (std::isfinite(drawn) && std::isfinite(pos[5]) && easing && std::fabs(heading_gap(drawn, pos[5])) > kTurnEpsilon)
                 moved = true;
+            a.drawn_heading = drawn;
         }
         if (!inserted && moved) obs.moving.push_back(id);
         std::memcpy(a.pose, pos, sizeof pos);
@@ -310,7 +315,9 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
             s.name = t.name;
             if (t.length >= 0) s.length = t.length;
             obs.starts.push_back(s);
-            a.latest_routine = t.name;
+            // Clips no schedule announces are put down to the last routine that moves the body: scene sequences
+            // and fades running on the actor play no motion.
+            if (!t.steps.empty()) a.latest_routine = t.name;
         }
     }
 
@@ -348,12 +355,14 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
     for (auto& [task, t] : now) back_to_idle(t);
     for (Task& t : ended) back_to_idle(t);
 
+    bool moves_body = false;
     for (const auto& [task, t] : now) {
+        moves_body = moves_body || !t.steps.empty();
         // A screen fade is a routine the script starts; its name says which way (docs/INTERNALS.md, "Fades").
         if (t.name.compare(0, 3, "fdo") == 0) obs.fade = Fade::Out;
         if (t.name.compare(0, 3, "fdi") == 0 && obs.fade == Fade::None) obs.fade = Fade::In;
     }
-    if (now.empty()) a.latest_routine.clear();
+    if (!moves_body) a.latest_routine.clear();
     a.tasks = std::move(now);
 }
 

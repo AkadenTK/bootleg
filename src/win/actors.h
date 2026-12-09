@@ -57,7 +57,8 @@ private:
         std::string latest_routine;      // the last routine that started and is still running
         std::string idle;                // the clip it loops with no routine, as first seen
         int idle_length = -1;            // its cycle, read from the slot (never a routine step's duration)
-        float pose[7] = {}; // drawn position and rotation
+        float pose[7] = {};       // position and rotation
+        float drawn_heading = 0;  // the heading drawn, easing toward rotation y during a turn
         uint32_t seen = 0;
     };
 

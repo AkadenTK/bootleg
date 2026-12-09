@@ -143,23 +143,23 @@ Observation Game::observe() {
 }
 
 bool Game::closes_by_itself(int64_t message) {
-    if (message < 0) return false;
+    if (message < 0 || !a_.event_messages) return false;
     if (message == timed_message_.first) return timed_message_.second;
-    // The loaded event message file: a length word, then one offset per message (from the end of the length word),
-    // then the messages, already decoded (docs/INTERNALS.md, "Dialog").
-    bool timed = false;
+    // The loaded event message file: its length, then one offset per message (from the end of the length word),
+    // then the messages, already decoded (docs/INTERNALS.md, "Timed text"). The client looks up numbers up to
+    // (first offset - 4) / 4.
     const uintptr_t file = read<uintptr_t>(a_.event_messages);
+    const uint32_t size = file ? read<uint32_t>(file) : 0;
     const uint32_t first = file ? read<uint32_t>(file + 4) : 0;
-    if (first >= 8 && uint64_t(message) < (first - 4) / 4) {
-        const uint32_t from = read<uint32_t>(file + 4 + uint32_t(message) * 4);
-        const uint32_t to = uint64_t(message) + 1 < (first - 4) / 4 ? read<uint32_t>(file + 8 + uint32_t(message) * 4)
-                                                                     : from + 0x400;
-        std::string text(std::min<uint32_t>(to > from ? to - from : 0, 0x1000), '\0');
-        if (!text.empty() && client::read_bytes(file + 4 + from, text.data(), text.size()))
-            timed = bootleg::closes_by_itself(text);
-    }
-    timed_message_ = {message, timed};
-    return timed;
+    if (first < 8 || first > size || uint64_t(message) > (first - 4) / 4) return false;
+    const uint32_t from = read<uint32_t>(file + 4 + uint32_t(message) * 4);
+    const uint32_t to = uint32_t(message + 1) * 4 < first ? read<uint32_t>(file + 8 + uint32_t(message) * 4) : size - 4;
+    if (to <= from || to > size) return false;
+    std::string text(std::min<uint32_t>(to - from, 0x1000), '\0');
+    // A file that can't be read yet isn't remembered, so the next frame tries again.
+    if (!client::read_bytes(file + 4 + from, text.data(), text.size())) return false;
+    timed_message_ = {message, bootleg::closes_by_itself(text)};
+    return timed_message_.second;
 }
 
 std::vector<std::string> Game::choice_options() const {
@@ -219,6 +219,7 @@ std::vector<std::string> Game::debug_lines() {
         .field("event", int(read<uint16_t>(a_.event_id)))
         .field("mess", int(read<uint8_t>(a_.mess_open)))
         .field("query", int(read<uint8_t>(a_.query_open)))
+        .field("timed_text", a_.event_messages != 0)
         .end_object();
     return {j.take()};
 }
