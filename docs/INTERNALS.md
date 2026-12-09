@@ -158,7 +158,7 @@ initialised there), takes the render client's vtable from it, and replaces `GetB
 final mix through a render client, goes through the hooks: `GetBuffer` remembers the buffer per client, and
 `ReleaseBuffer` copies the released frames (zeros when flagged silent) with the time of the hand-over. bootleg follows
 the first client that delivers audio. The format is the device's mix format, which the client's mixer uses (checked:
-the captured length matches the video's). A writer thread appends the samples to `audio.raw` in the buffer directory.
+the capture grows at 384,137 bytes/s against 384,000 for 48 kHz stereo float). A writer thread appends the samples to `audio.raw` in the buffer directory.
 At export, the sample handed over at time t is taken as `intercept + rate * t`, the intercept being the median over
 the blocks around the run; ffmpeg cuts `[start, start + video length)` with `atrim` and writes FLAC. The hooks are
 removed when bootleg unloads.
