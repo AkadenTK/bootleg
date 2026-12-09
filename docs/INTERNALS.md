@@ -136,13 +136,38 @@ frames advanced per 60 Hz frame. The client's clip update adds frame delay times
 end, decrements the plays left (+0x2C) or wraps. A looping clip reports frame count / rate; a clip that plays once
 reports (frame count - position on its first frame) / rate.
 
+**When a clip starts.** A routine's clips come from its schedule (below, "Routines and effects"), and the client
+blends into each: the new entry reaches the slot's +0x08 only once its blend-in is over, with its frame position
+already advanced by the blend's length (ta00 shows up 10 ticks after `tlk0` starts, at position 1.5 with 0.15 frames
+per tick). During the blend nothing near the actor, model or slot points to it (the trace's dumps of the model's first
+0x400 bytes, the actor's first 0x800 and the slot's objects never held its address). The entry's float at +0x18 is
+1 / its blend-in (0.1, 0.05). So bootleg takes a routine's clips from the schedule when the routine starts: each motion
+step is reported as a clip start on the frame its step starts, `blend_in` from the step, and a clip that later shows
+up in the slot under that name is the same clip. The idle after a gesture: the model's idle motion is not read; the
+clip the actor looped with no routine before (`idl0`) is reported as starting on the frame the gesture's last step
+has played its whole length (its blend from the gesture begins there), `blend_in` the last step's blend-out, or
+else the schedule's idle-blend record. A clip no schedule announced (none seen in A) is reported when it reaches the
+slot, `blend_in` from +0x18. A schedule clip that hasn't reached the slot within its blend-in plus 20 ticks gives way
+to whatever the slot shows.
+
 **Routines and effects.** An actor's tasks are a list at actor +0x68, linked through +0x2C; each list node sits at
 +0x34 inside its task object. Tasks of class `CMoSchedularTask` are running schedulers. A scheduler task's +0x80
 points to a handle whose first word is the schedule resource it runs (the task's initialiser,
 `FFXiMain.dll+0x573E0`, copies the handle from the resource's +0x14 and divides by the resource's +0x7C when it
 scales a schedule to a given duration). In the schedule resource: +0x20 its 4cc name, +0x7C its whole length in 60 Hz
 frames. The task's +0x9C is its playback rate (1.0 unless scaled). Every new scheduler task is reported with that name
-and `length` = resource +0x7C / rate, read when the task appears. A task whose name matches an effect the event script
+and `length` = resource +0x7C / rate, read when the task appears.
+
+The schedule's records are the chunk's data, at resource +0x60 (the chunk header is at +0x50: `tlk0`, type 7). Its
+header words are offsets from the chunk header in the file, pointers once loaded: +0x70 the first record, +0x74 the
+second, +0x78 the last; +0x7C the length. Each record starts with a type byte and its length in 4-byte words; zero
+words pad. Seen: type 0 (1 or 2 words, start and end markers), type 1 (2 words), type 5 a motion step (10 words:
++0x04 u16 duration twice, +0x08 the motion's 4cc with `?` for the skeleton part, +0x10 and +0x14 floats (1.0),
++0x18 u32 blend-in, +0x1C u16 blend-out, +0x1E u16 1 for play once, 0 to loop), type 0x28 (3 words, a float at
++0x08: 10.0 in `oro1`, the blend into the idle). Steps play one after another; their durations add up to the length
+(tlk0: `ta0?` 53 + `tlk?` 186 = 239; oro0: `or0?` 72 + `or1?` 112 = 184; oro1: `or2?` 96; dis0: `dis?` 93, blend-in
+and blend-out 20). Read from the game's own files first (`ROM/70/114.DAT` and others hold type-7 chunks named
+`tlk0`, `thk1`, `pas0`; the same bytes are in memory), then from Gondebaud's schedules live. A task whose name matches an effect the event script
 started in the last 60 frames (opcode 0x45, load and start a scheduler on two entities, 4cc in operand 11) is an
 effect; any other is a routine. A load-routine opcode (0x5B, 0x66) that is still loading is reported as pending, with
 the routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).

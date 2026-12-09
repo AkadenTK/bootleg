@@ -27,6 +27,7 @@ struct Start {
     std::string routine; // for a clip: the routine that played it, empty when none did
     bool loops = false;  // clips only
     int length = -1;     // 60 Hz frames, -1 when the DAT gives none
+    int blend_in = -1;   // clips: 60 Hz frames, -1 when the DAT gives none
 };
 
 struct End {

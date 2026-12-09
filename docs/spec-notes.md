@@ -19,8 +19,9 @@ which section it concerns.
    then restarts its idle (measured gaps from a gesture's last clip ending to the idle starting: 3 and 9 frames in A,
    4 to 24 frames in B). The gate opened in that gap, and the idle restart, a looping clip that holds under rule 1,
    closed it again, so the gate opened twice for one prompt (event 3504: twice for the choice, twice for the message
-   after it). An idle restart that comes after the gate opened therefore no longer holds it; one that comes before
-   still does. Proposed: say that the gate opens once per prompt, or that the gate stays closed for the gap before
+   after it). Since clips are reported from the start of their blend-in, the idle starts on the frame the gesture
+   finishes, before the gate can open, so that case is gone; opening once still applies to anything else that starts
+   during the hold (in B, two effects starting three frames after a prompt's gate opened). Proposed: say that the gate opens once per prompt, or that the gate stays closed for the gap before
    an idle restart (which would contradict the gate case "a 40-frame clip opens at 20" unless the case includes the
    restart).
 5. **Smallest hold** ("Hold, then press"). The press is decided at the end of the frame before it, so `hold` is at
@@ -44,8 +45,10 @@ which section it concerns.
 1. **`length` of a routine or effect** ("Timeline", `starts`). bootleg reports the whole routine or effect, known when
    it starts: in A, `oro1` 96, `oro0` 184, `tlk0` 239, `dis0` 93, each ending 2 to 3 ticks after that (the next frame
    on the 2-tick grid); fades 60. Proposed: say that `length` is the whole routine.
-2. **`length` of a clip that plays once.** bootleg reports the time from its start row to its `finished` row (`or20`:
-   86), not the full frame count, because a clip can start a few frames in. For a looping clip it reports one cycle.
+2. **`length` of a clip.** A routine's clip reports its step's duration, which runs from the step's start (the
+   blend-in) to its `finished` row (`ta00` 53, `or00` 72, `or20` 96, `dis0` 93 in A); a looping step reports one
+   cycle (`tlk0` 186, `or10` 112). The idle after a gesture reports its cycle (`idl0` 93). A clip no routine started
+   reports the time from its first frame to its end, or its cycle.
 3. **Fade direction while the screen is already black.** A script can start a fade-out on an already black screen (B,
    at the start of event 7). bootleg reports `fade: out` for it, since it holds the gate either way.
 4. **Routines the script doesn't name.** In B the client runs short routines that no script command names: an actor

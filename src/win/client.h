@@ -33,6 +33,16 @@ namespace schedule {
 // A schedule resource from the game data: what a routine or effect plays, start to end.
 constexpr uint32_t kName = 0x20;   // 4 characters
 constexpr uint32_t kLength = 0x7C; // uint32, its whole length in 60 Hz frames
+constexpr uint32_t kFirstRecord = 0x70; // -> its first record
+constexpr uint32_t kEndRecord = 0x78;   // -> its last record
+// Records: a type byte, then the record's length in 4-byte words; zero words pad between records.
+constexpr uint8_t kStepRecord = 0x05;   // a motion step, played after the step before it
+constexpr uint32_t kStepDuration = 0x04; // u16, 60 Hz frames
+constexpr uint32_t kStepMotion = 0x08;   // 4 characters, '?' standing for the skeleton part
+constexpr uint32_t kStepBlendIn = 0x18;  // u32, 60 Hz frames
+constexpr uint32_t kStepBlendOut = 0x1C; // u16, 60 Hz frames, 0 for none
+constexpr uint32_t kStepOnce = 0x1E;     // u16, 1 plays once, 0 loops
+constexpr uint8_t kIdleBlendRecord = 0x28; // float at +0x08: blend into the idle after the last step
 } // namespace schedule
 
 namespace model {
@@ -44,6 +54,7 @@ constexpr uint32_t kSlotQueue = 0x08;
 } // namespace model
 
 namespace motion {
+constexpr uint32_t kBlendRate = 0x18; // float: the share of its blend-in done per 60 Hz frame
 constexpr uint32_t kLayer = 0x08; // the next motion layered on the same part (blinks, mouth)
 constexpr uint32_t kName = 0x30;  // 4 characters
 constexpr uint32_t kTime = 0x24;  // float frame position

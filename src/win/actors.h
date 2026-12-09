@@ -23,10 +23,25 @@ public:
     void effects_started(const std::vector<std::string>& names);
 
 private:
+    // A motion step of a routine's schedule: the clip it plays, from `start` frames into the routine.
+    struct Step {
+        std::string clip; // part-0 name
+        int start = 0;     // 60 Hz frames into the routine
+        int duration = 0;  // 60 Hz frames
+        int blend_in = -1;
+        int blend_out = 0;
+        bool once = true;
+    };
     struct Task {
-        Kind kind;
+        Kind kind = Kind::Routine;
         std::string name;
-        int length; // 60 Hz frames, -1 if unknown
+        int length = -1; // 60 Hz frames, -1 if unknown
+        std::vector<Step> steps;
+        int idle_blend = -1;     // the blend into the idle after the last step, when the schedule gives one
+        double start_tick = 0;   // the tick the routine started on, in the tracker's ticks
+        double speed = 1;
+        size_t next_step = 0;    // the first step not reported yet
+        bool idle_started = false;
     };
     struct EffectName {
         std::string name;
@@ -38,21 +53,31 @@ private:
         bool loops = false;
         bool finished = false;
         int cycles = 0;
+        bool seen = true;        // false while a clip reported from its routine's schedule is still blending in
+        int64_t started = 0;     // tick it was reported
+        int64_t end_tick = -1;   // for a step that plays once: the tick its duration is reached
+        int blend_in = -1;
     };
     struct Actor {
         std::string name;
         Clip clip;
         std::map<uintptr_t, Task> tasks; // running routines and effects
         std::string latest_routine;      // the last routine that started and is still running
+        std::string idle;                // the clip it loops when nothing else plays one, once seen
+        int idle_length = -1;
         float pose[7] = {}; // drawn position and rotation
         uint32_t seen = 0;
     };
 
     void update_clip(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs);
     void update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs);
+    void read_schedule(uintptr_t schedule, Task& t);
+    // Reports `c` as the actor's clip from this frame on, ending the one before it.
+    void start_clip(uint32_t id, Actor& a, Clip c, const std::string& routine, int length, Observation& obs);
 
     std::map<uint32_t, Actor> actors_;
     uint32_t frame_ = 0;
+    int64_t tick_ = 0; // 60 Hz frames, the sum of each update's step
     std::map<uintptr_t, bool> scheduler_vtables_;
     std::deque<EffectName> effect_names_;
 };

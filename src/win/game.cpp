@@ -246,6 +246,21 @@ void Game::trace_frame(const Observation& obs, const std::vector<client::OpcodeR
         for (float x : pose) j.value(double(x));
         j.end_array();
         const uintptr_t model = actor ? read<uintptr_t>(actor + client::actor::kModel) : 0;
+        // The first part's slot, whole: every word, and for each one that points to a motion entry, the entry.
+        j.key("slot0").begin_array();
+        for (uint32_t w = 0; model && w < client::model::kSlotStride / 4; ++w) {
+            const uintptr_t v = read<uintptr_t>(model + client::model::kMainSlots + w * 4);
+            j.begin_array().value(int64_t(v));
+            uint8_t raw[0x40] = {};
+            if (v > 0x10000 && client::read_bytes(v, raw, sizeof raw)) {
+                j.value(std::string(reinterpret_cast<char*>(raw + client::motion::kName), 4));
+                float f[8];
+                std::memcpy(f, raw + 0x10, sizeof f);
+                for (float x : f) j.value(double(x));
+            }
+            j.end_array();
+        }
+        j.end_array();
         j.key("slots").begin_array();
         for (uint32_t base : {client::model::kMainSlots, client::model::kSubSlots}) {
             for (uint32_t k = 0; k < 3 && model; ++k) {

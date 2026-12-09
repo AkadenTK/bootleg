@@ -60,6 +60,7 @@ std::string timeline_row(const FrameRecord& rec, int64_t run_start_us) {
                 j.field("loops", s.loops);
             }
             if (s.length >= 0) j.field("length", s.length);
+            if (s.kind == Kind::Clip && s.blend_in >= 0) j.field("blend_in", s.blend_in);
             j.end_object();
         }
         j.end_array();

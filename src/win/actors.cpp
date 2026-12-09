@@ -41,6 +41,7 @@ int clip_length(uintptr_t queue, const uint8_t* raw, bool loops, float now) {
 
 void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& obs) {
     ++frame_;
+    tick_ += obs.step;
     for (uintptr_t e : entities) {
         const uint32_t id = read<uint32_t>(e + client::entity::kServerId);
         auto [it, inserted] = actors_.try_emplace(id);
@@ -70,8 +71,32 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
     }
 }
 
+void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& routine, int length, Observation& obs) {
+    const Clip& was = a.clip;
+    if (!was.name.empty() && !was.finished) {
+        // A step that played its whole length finished, even when the next one takes over on the same frame.
+        const bool done = was.end_tick >= 0 && tick_ >= was.end_tick;
+        obs.ends.push_back({id, Kind::Clip, was.name, done ? EndWhy::Finished : EndWhy::Replaced});
+    }
+    Start s;
+    s.entity = id;
+    s.entity_name = a.name;
+    s.kind = Kind::Clip;
+    s.name = c.name;
+    s.routine = routine;
+    s.loops = c.loops;
+    s.length = length;
+    s.blend_in = c.blend_in;
+    obs.starts.push_back(s);
+    c.started = tick_;
+    a.clip = c;
+    if (c.loops && routine.empty() && length > 0) a.idle_length = length;
+}
+
 void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
-    // The clip: the motion playing on the first skeleton part (client.h, `model`).
+    // The clip: the motion playing on the first skeleton part (client.h, `model`). A clip reported from its
+    // routine's schedule reaches this slot only once its blend-in is over; until then the slot still shows the clip
+    // before it.
     const uintptr_t actor = read<uintptr_t>(entity + client::entity::kActor);
     const uintptr_t model = actor ? read<uintptr_t>(actor + client::actor::kModel) : 0;
     const uintptr_t queue = model ? read<uintptr_t>(model + client::model::kMainSlots + client::model::kSlotQueue) : 0;
@@ -89,20 +114,32 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
     Clip& was = a.clip;
     if (first) {
         was = now; // already playing when it became an event actor: its start is unknown
+        if (now.loops) {
+            a.idle = now.name;
+            a.idle_length = clip_length(queue, raw, true, now.time);
+        }
         return;
     }
+    if (!was.seen) {
+        if (now.name == was.name) {
+            was.seen = true; // its blend-in is over
+            was.time = now.time;
+            was.finished = now.finished;
+            if (was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Finished});
+            return;
+        }
+        // Still blending in, unless it has been far too long: then the slot is right after all.
+        if (tick_ - was.started <= std::max(was.blend_in, 10) + 20) return;
+    }
     if (now.name != was.name) {
-        if (!was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Replaced});
-        Start s;
-        s.entity = id;
-        s.entity_name = a.name;
-        s.kind = Kind::Clip;
-        s.name = now.name;
-        s.routine = a.latest_routine; // the routine running on the actor, if any, played it
-        s.loops = now.loops;
-        s.length = clip_length(queue, raw, now.loops, now.time);
-        obs.starts.push_back(s);
-        was = now;
+        // A clip no schedule reported (or one that never came): reported now, after its blend-in.
+        Clip c = now;
+        float rate;
+        std::memcpy(&rate, raw + client::motion::kBlendRate, 4);
+        if (rate > 0 && rate <= 1) c.blend_in = int(std::lround(1 / rate));
+        const int length = clip_length(queue, raw, now.loops, now.time);
+        start_clip(id, a, c, a.latest_routine, length, obs);
+        if (now.loops && a.latest_routine.empty()) a.idle = now.name;
         if (now.finished) obs.ends.push_back({id, Kind::Clip, now.name, EndWhy::Finished});
         return;
     }
@@ -116,6 +153,51 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
     was.time = now.time;
     was.finished = now.finished;
     was.loops = now.loops;
+}
+
+void ActorTracker::read_schedule(uintptr_t schedule, Task& t) {
+    // The schedule's records (client.h, `schedule`): its motion steps, played one after another, and the blend into
+    // the idle after the last one.
+    const uintptr_t first = read<uintptr_t>(schedule + client::schedule::kFirstRecord);
+    const uintptr_t end = read<uintptr_t>(schedule + client::schedule::kEndRecord);
+    if (!first || end < first || end - first > 0x4000) return;
+    std::vector<uint8_t> data(end - first + 4); // the last record is one word
+    if (!client::read_bytes(first, data.data(), data.size())) return;
+    int at = 0;
+    for (size_t off = 0; off + 4 <= data.size();) {
+        const uint8_t type = data[off], words = data[off + 1];
+        if (words == 0) {
+            off += 4; // padding
+            continue;
+        }
+        const size_t size = size_t(words) * 4;
+        if (off + size > data.size()) break;
+        const uint8_t* r = data.data() + off;
+        if (type == client::schedule::kStepRecord && size >= 0x20) {
+            Step st;
+            uint16_t duration, blend_out, once;
+            uint32_t blend_in;
+            std::memcpy(&duration, r + client::schedule::kStepDuration, 2);
+            std::memcpy(&blend_in, r + client::schedule::kStepBlendIn, 4);
+            std::memcpy(&blend_out, r + client::schedule::kStepBlendOut, 2);
+            std::memcpy(&once, r + client::schedule::kStepOnce, 2);
+            st.clip = fourcc(r + client::schedule::kStepMotion);
+            for (char& c : st.clip)
+                if (c == '?') c = '0'; // the first skeleton part
+            st.start = at;
+            st.duration = duration;
+            st.blend_in = blend_in < 1000 ? int(blend_in) : -1;
+            st.blend_out = blend_out;
+            st.once = once != 0;
+            at += duration;
+            t.steps.push_back(st);
+        } else if (type == client::schedule::kIdleBlendRecord && size >= 0x0C) {
+            float blend;
+            std::memcpy(&blend, r + 8, 4);
+            if (blend > 0 && blend < 1000) t.idle_blend = int(std::lround(blend));
+        }
+        off += size;
+    }
 }
 
 void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool first, Observation& obs) {
@@ -136,14 +218,18 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
             now.emplace(task, known->second);
             continue;
         }
-        Task t{Kind::Routine, "????", -1};
+        Task t;
+        t.name = "????";
+        const float speed = read<float>(task + client::actor::kTaskSpeed);
+        if (speed > 0 && speed < 100) t.speed = speed;
+        t.start_tick = double(tick_); // steps count from the frame the routine is reported on
         if (const uintptr_t schedule = read<uintptr_t>(read<uintptr_t>(task + client::actor::kTaskSchedule))) {
             uint8_t name[4] = {};
             client::read_bytes(schedule + client::schedule::kName, name, 4);
             t.name = fourcc(name);
             const uint32_t frames = read<uint32_t>(schedule + client::schedule::kLength);
-            const float speed = read<float>(task + client::actor::kTaskSpeed);
-            if (frames > 0 && frames < 1000000 && speed > 0) t.length = int(std::lround(frames / speed));
+            if (frames > 0 && frames < 1000000) t.length = int(std::lround(frames / t.speed));
+            read_schedule(schedule, t);
         }
         for (auto e = effect_names_.begin(); e != effect_names_.end(); ++e)
             if (e->name == t.name) {
@@ -151,11 +237,21 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
                 effect_names_.erase(e);
                 break;
             }
+        // A routine already running when the actor became an event actor: where it is is unknown, so none of its
+        // steps are reported.
+        if (first) {
+            t.next_step = t.steps.size();
+            t.idle_started = true;
+        }
         now.emplace(task, t);
     }
+    std::vector<Task> ended;
     if (!first) {
         for (const auto& [task, t] : a.tasks)
-            if (!now.count(task)) obs.ends.push_back({id, t.kind, t.name, EndWhy::Finished});
+            if (!now.count(task)) {
+                obs.ends.push_back({id, t.kind, t.name, EndWhy::Finished});
+                ended.push_back(t);
+            }
         for (const auto& [task, t] : now) {
             if (a.tasks.count(task)) continue;
             Start s;
@@ -168,6 +264,42 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
             if (t.kind == Kind::Routine) a.latest_routine = t.name;
         }
     }
+
+    // A routine's clips start when their steps start: the frame the blend into them begins.
+    bool clip_started = false;
+    for (auto& [task, t] : now) {
+        if (t.kind != Kind::Routine) continue;
+        const double into = (double(tick_) - t.start_tick) * t.speed;
+        while (t.next_step < t.steps.size() && t.steps[t.next_step].start <= into + 0.5) {
+            const Step& st = t.steps[t.next_step++];
+            Clip c;
+            c.name = st.clip;
+            c.loops = !st.once;
+            c.seen = false;
+            c.blend_in = st.blend_in >= 0 ? int(std::lround(st.blend_in / t.speed)) : -1;
+            const int length = int(std::lround(st.duration / t.speed));
+            if (st.once) c.end_tick = int64_t(std::llround(t.start_tick + (st.start + st.duration) / t.speed));
+            start_clip(id, a, c, t.name, length, obs);
+            clip_started = true;
+        }
+    }
+    // When a gesture's last step has played its whole length, the actor blends back into its idle: from that frame.
+    auto back_to_idle = [&](Task& t) {
+        if (clip_started || t.idle_started || t.kind != Kind::Routine || t.steps.empty() || t.next_step < t.steps.size()) return;
+        const Step& last = t.steps.back();
+        if (!last.once || a.clip.name != last.clip || a.idle.empty() || a.clip.end_tick < 0 || tick_ < a.clip.end_tick) return;
+        t.idle_started = true;
+        Clip c;
+        c.name = a.idle;
+        c.loops = true;
+        c.seen = false;
+        c.blend_in = last.blend_out > 0 ? last.blend_out : t.idle_blend;
+        start_clip(id, a, c, "", a.idle_length, obs);
+        clip_started = true;
+    };
+    for (auto& [task, t] : now) back_to_idle(t);
+    for (Task& t : ended) back_to_idle(t);
+
     bool routine_running = false;
     for (const auto& [task, t] : now) {
         routine_running = routine_running || t.kind == Kind::Routine;
