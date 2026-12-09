@@ -1,7 +1,7 @@
 # Cutscene capture: shared spec
 
 Version 0 (draft, 2026-12-08; clarified the same day: frame numbering, clock steps, choice numbers, video default,
-routines and clips).
+routines and clips; clock steps as measured on retail).
 
 This spec says what a Final Fantasy XI client, or a plugin running inside one, does to record an event (a cutscene
 or an NPC conversation) frame by frame. It covers the video, a timeline with one row per frame, a text stamp drawn
@@ -41,10 +41,18 @@ anything internally.
 
 While capture is on, the client presents at **30 fps** and runs **one game update per presented frame**. Everything
 that starts or ends during an update belongs to the frame that update produces. Each update advances the game by a
-whole number of 60 Hz frames: the real time since the last update, converted to 60 Hz frames with the remainder carried
-to the next update. An on-time frame advances exactly 2, a late one 3 or more, never 1 or a fraction. When a frame takes
-longer than 1/30 s, it still holds one update; the delay shows up in the present times and a bigger clock step, not as
-a skipped frame. Everything the event drives (script, routines, clips, camera, fades, effects) runs on that same clock.
+whole number of 60 Hz frames, the way the retail client was measured to do it (7,649 updates of a 4.5-minute event,
+reproduced to 99.5%; the misses are one-step differences where the clock reading and the present timestamp disagree):
+
+- the step is the mean of the **four previous** frame durations (the ones ending at the previous present; the frame
+  being stepped is not included), times 60, truncated toward zero;
+- it is never less than 2 at 30 fps (a step of 1 was never seen);
+- nothing is carried, so the game clock falls behind real time whenever frames run long (2.6% on one recording);
+- one long frame raises the step for the next four frames: a 200 ms hitch gives about four steps of 4.
+
+The client targets a 2/60 s (33.3 ms) frame and overshoots it by up to about 1 ms; retail under Wine on the test
+machine achieves 34.0 ms (29.4 fps). When a frame takes longer, it still holds one update; the delay shows up in the
+present times and in later clock steps, not as a skipped frame. Everything the event drives (script, routines, clips, camera, fades, effects) runs on that same clock.
 
 ## Recording
 
