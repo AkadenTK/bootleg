@@ -14,14 +14,13 @@ constexpr uint32_t kName = 0x7C; // 28 bytes
 constexpr uint32_t kActor = 0xA0;
 constexpr uint32_t kEvent = 0xD4; // the entity's event VM block, or 0
 constexpr uint32_t kLastAction = 0x1EC; // 4cc of the action (scheduler) last started on it
-constexpr uint32_t kPosition = 0x04;    // floats: x, z, y, w, roll, yaw, pitch
-constexpr int kYawIndex = 5;
 constexpr uint32_t kSpawnFlags = 0x1D0;
 constexpr uint32_t kLocalPlayer = 0x0D; // spawn flags of the local player
 } // namespace entity
 
 namespace actor {
 constexpr uint32_t kModel = 0x6B8;   // the skeleton actor's model
+constexpr uint32_t kPosition = 0x34; // floats: x, y, z, w, then rotation x, y, z, as drawn (scripted moves change it)
 constexpr uint32_t kTasks = 0x68;    // list of tasks running on the actor
 constexpr uint32_t kTaskNext = 0x2C; // next node in that list
 constexpr uint32_t kTaskNode = 0x34; // where the list node sits inside its task object

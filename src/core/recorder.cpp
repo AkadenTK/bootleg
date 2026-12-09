@@ -76,6 +76,7 @@ void Recorder::start_run(const FrameRecord& begin, const std::string& local_time
     // preroll_ already ends with `begin` and holds exactly the frames within `pre` seconds of it.
     run_->first_frame = preroll_.front().frame;
     run_start_us_ = preroll_.front().present_us;
+    run_->start_us = run_start_us_;
     for (const FrameRecord& r : preroll_) write(r);
     state_ = State::InEvent;
 }

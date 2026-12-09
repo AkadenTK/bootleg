@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/session.h"
+#include "win/audio.h"
 #include "win/capture.h"
 #include "win/encoder.h"
 #include "win/game.h"
@@ -74,6 +75,7 @@ private:
     Game game_;
     Capture capture_;
     StampRenderer stamp_;
+    AudioTap audio_;
     std::unique_ptr<Encoder> encoder_;
     std::vector<std::unique_ptr<Encoder>> retired_; // disarmed, still exporting
     int64_t arm_us_ = 0;

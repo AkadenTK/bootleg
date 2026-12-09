@@ -21,6 +21,7 @@ struct EventSpan {
 
 struct RunSummary {
     std::string name; // <YYYYMMDD>_<HHMMSS>_<first event id>
+    int64_t start_us = 0; // present time of the first frame, since arming
     int64_t first_frame = 0;
     int64_t last_frame = 0;
     std::vector<int64_t> present_us; // per frame, relative to the run's first frame

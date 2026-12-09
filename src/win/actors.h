@@ -29,7 +29,7 @@ private:
         Clip clip;
         std::map<uintptr_t, std::string> actions; // routine task -> its name
         std::string latest_routine;               // the last routine that started and is still running
-        float x = 0, y = 0, z = 0, yaw = 0;
+        float pose[7] = {}; // drawn position and rotation
         uint32_t seen = 0;
     };
 

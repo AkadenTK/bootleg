@@ -202,6 +202,11 @@ void Game::trace_frame(const Observation& obs, const std::vector<client::OpcodeR
         client::read_bytes(e + client::entity::kLastAction, act, 4);
         j.begin_object().field("id", hex_id(sid)).field("act", std::string(act, strnlen(act, 4)));
         const uintptr_t actor = read<uintptr_t>(e + client::entity::kActor);
+        float pose[7] = {};
+        if (actor) client::read_bytes(actor + client::actor::kPosition, pose, sizeof pose);
+        j.key("pose").begin_array();
+        for (float x : pose) j.value(double(x));
+        j.end_array();
         const uintptr_t model = actor ? read<uintptr_t>(actor + client::actor::kModel) : 0;
         j.key("slots").begin_array();
         for (uint32_t base : {client::model::kMainSlots, client::model::kSubSlots}) {

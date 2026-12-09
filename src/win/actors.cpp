@@ -36,16 +36,14 @@ void ActorTracker::update(const std::vector<uintptr_t>& entities, Observation& o
         update_routines(id, a, e, inserted, obs);
         update_clip(id, a, e, inserted, obs);
 
+        // Where the actor is drawn: an event moves and turns the actor, not the entity's server position.
         float pos[7] = {};
-        client::read_bytes(e + client::entity::kPosition, pos, sizeof pos);
-        const float yaw = pos[client::entity::kYawIndex];
-        if (!inserted && (std::fabs(pos[0] - a.x) > kMoveEpsilon || std::fabs(pos[1] - a.z) > kMoveEpsilon ||
-                          std::fabs(pos[2] - a.y) > kMoveEpsilon || std::fabs(yaw - a.yaw) > kMoveEpsilon))
-            obs.moving.push_back(id);
-        a.x = pos[0];
-        a.z = pos[1];
-        a.y = pos[2];
-        a.yaw = yaw;
+        const uintptr_t actor = read<uintptr_t>(e + client::entity::kActor);
+        if (actor) client::read_bytes(actor + client::actor::kPosition, pos, sizeof pos);
+        bool moved = false;
+        for (int k : {0, 1, 2, 4, 5, 6}) moved = moved || std::fabs(pos[k] - a.pose[k]) > kMoveEpsilon;
+        if (!inserted && moved) obs.moving.push_back(id);
+        std::memcpy(a.pose, pos, sizeof pos);
         a.seen = frame_;
     }
     // Actors that are no longer event actors stop being followed.

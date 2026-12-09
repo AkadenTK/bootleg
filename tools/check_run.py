@@ -53,7 +53,7 @@ def main():
     press_report = []
     for r in rows:
         g = r.get('gate')
-        if g and g['state'] == 'open':
+        if g and g['state'] in ('open', 'waiting'):
             open_since = r['frame'] if open_since is None else open_since
         elif 'press' not in r:
             open_since = None

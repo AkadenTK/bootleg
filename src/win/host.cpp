@@ -22,6 +22,7 @@ struct RunMeta {
     Settings settings;
     int width = 0, height = 0;
     std::string audio = "none";
+    std::string audio_file;
 };
 
 std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::string& video_error) {
@@ -53,6 +54,7 @@ std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::stri
     for (int c : st.choices) j.value(c);
     j.end_array().end_object();
     j.field("audio", m.audio);
+    if (!m.audio_file.empty()) j.field("audio_file", m.audio_file);
     j.key("audio_offset_ms").null();
     j.key("late_frames").begin_array();
     for (int64_t f : s.late_frames) j.value(f);
@@ -84,6 +86,7 @@ Bootleg::Bootleg(HostApi& host, IDirect3DDevice8* device, std::string impl)
 Bootleg::~Bootleg() {
     disarm();
     retired_.clear(); // waits for exports to finish
+    uninstall_audio_hook();
 }
 
 void Bootleg::load_settings() {
@@ -211,6 +214,7 @@ void Bootleg::arm() {
         return host_.print("can't start the encoder: " + error);
     }
     if (!game_.set_30fps(true)) host_.print("warning: could not set the client to 30 fps");
+    if (!audio_.start(buffer_dir_ + "\\audio.raw", error)) host_.print("no audio capture: " + error);
     {
         std::lock_guard<std::mutex> lock(input_mu_);
         key_next_.reset();
@@ -228,6 +232,7 @@ void Bootleg::disarm() {
     if (!session_.armed()) return;
     capture_.drain(*encoder_);
     session_.disarm(); // finishes a run in progress and queues its export
+    audio_.stop();
     encoder_->finish_input();
     retired_.push_back(std::move(encoder_));
     capture_.release();
@@ -371,15 +376,44 @@ void Bootleg::timeline_line(const std::string& line) { timeline_ << line << '\n'
 
 void Bootleg::run_finished(const RunSummary& summary) {
     timeline_.close();
-    RunMeta meta{impl_, session_.settings(), capture_.width(), capture_.height(), "none"};
+    RunMeta meta{impl_, session_.settings(), capture_.width(), capture_.height(), "none", ""};
     const std::string dir = run_dir_;
+    // The run's audio: the game's output from the run's first frame for as long as the video lasts.
+    struct AudioCut {
+        bool on = false;
+        std::string ffmpeg, raw;
+        AudioTap::Format format;
+        std::vector<AudioTap::Block> blocks;
+        int64_t start_us = 0, duration_us = 0;
+    } cut;
+    if (audio_.running()) {
+        cut.on = true;
+        cut.ffmpeg = session_.settings().ffmpeg;
+        cut.raw = buffer_dir_ + "\\audio.raw";
+        cut.format = audio_.format();
+        cut.blocks = audio_.blocks();
+        cut.start_us = arm_us_ + summary.start_us;
+        const auto& p = summary.present_us;
+        cut.duration_us = p.back() + (p.size() > 1 ? p.back() - p[p.size() - 2] : 33333);
+    }
     host_.print("run " + summary.name + " ended: " + std::to_string(summary.present_us.size()) + " frames; writing video");
 
     ExportJob job;
     job.video_path = dir + "\\video.mkv";
     job.first_frame = summary.first_frame;
     job.present_us = summary.present_us;
-    job.finished = [meta, summary, dir](const std::string& error) {
+    job.finished = [meta, summary, dir, cut](const std::string& error) mutable {
+        if (cut.on) {
+            std::string audio_error;
+            if (write_audio(cut.ffmpeg, cut.raw, cut.format, cut.blocks, cut.start_us, cut.duration_us,
+                            dir + "\\audio.flac", audio_error)) {
+                meta.audio = "game output, " + std::to_string(cut.format.rate) + " Hz, " +
+                             std::to_string(cut.format.channels) + " channels";
+                meta.audio_file = "audio.flac";
+            } else {
+                meta.audio = "none (" + audio_error + ")";
+            }
+        }
         write_file(dir + "\\run.json", make_run_json(meta, summary, error));
     };
     encoder_->export_run(std::move(job));

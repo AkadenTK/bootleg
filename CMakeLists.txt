@@ -38,6 +38,7 @@ add_compile_options(/W3 /utf-8 -Wno-microsoft-include -Wno-nonportable-include-p
 # Code shared by both hosts that knows Windows, Direct3D 8 and the game client.
 add_library(bootleg_win STATIC
   src/win/actors.cpp
+  src/win/audio.cpp
   src/win/capture.cpp
   src/win/client.cpp
   src/win/encoder.cpp
@@ -58,5 +59,5 @@ set_target_properties(bootleg_ashita PROPERTIES OUTPUT_NAME bootleg)
 target_include_directories(bootleg_ashita PRIVATE "${ASHITA_SDK}")
 # The SDK asks for Psapi.lib by that spelling; the xwin libraries are lower-case.
 target_link_options(bootleg_ashita PRIVATE /nodefaultlib:Psapi.lib)
-target_link_libraries(bootleg_ashita PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib" user32 gdi32 psapi)
+target_link_libraries(bootleg_ashita PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib" user32 gdi32 psapi ole32)
 
