@@ -163,6 +163,21 @@ At export, the sample handed over at time t is taken as `intercept + rate * t`, 
 the blocks around the run; ffmpeg cuts `[start, start + video length)` with `atrim` and writes FLAC. The hooks are
 removed when bootleg unloads.
 
+## Windower
+
+Windower 4's plugin SDK isn't public. Its LuaCore plugin embeds Lua 5.1 and exports the Lua C API, so the addon
+(`src/windower/addon/bootleg.lua`) loads `bootleg_native.dll` as a Lua C module (`require`), which imports the few
+Lua functions it needs from `LuaCore.dll` (`src/windower/luacore.def`, `lua_api.h`). The addon forwards commands,
+incoming and outgoing chunks, and pulls chat lines each frame; Lua runs on its own thread, so commands are queued and
+run on the render thread at the next Present.
+
+Windower gives addons no Direct3D or input hooks, so the module installs its own: it creates a throwaway Direct3D 8
+device on a hidden window and a DirectInput 8 keyboard, takes their method tables (shared by every object of the
+same implementation, so also the game's), and replaces Present (slot 15), BeginScene (34) and the keyboard's
+GetDeviceState (9; only 256-byte reads, the keyboard's, are touched). The shared code (`win/host.h`) is created on the
+first Present with the device it was called with, and destroyed on the render thread before the methods are put back
+when the addon unloads.
+
 ## Sources
 
 - atom0s, [XiEvents](https://github.com/atom0s/XiEvents) (AGPL-3.0): documentation of the event VM's structures,

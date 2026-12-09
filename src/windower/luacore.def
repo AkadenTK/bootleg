@@ -1,0 +1,10 @@
+LIBRARY LuaCore.dll
+EXPORTS
+    luaL_register
+    luaL_checklstring
+    luaL_checkinteger
+    lua_toboolean
+    lua_pushstring
+    lua_pushboolean
+    lua_createtable
+    lua_rawseti

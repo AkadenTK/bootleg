@@ -61,3 +61,14 @@ target_include_directories(bootleg_ashita PRIVATE "${ASHITA_SDK}")
 target_link_options(bootleg_ashita PRIVATE /nodefaultlib:Psapi.lib)
 target_link_libraries(bootleg_ashita PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib" user32 gdi32 psapi ole32)
 
+# Windower 4: a Lua C module loaded by the bootleg addon. It imports the Lua C API from Windower's LuaCore.dll.
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/luacore.lib
+  COMMAND ${CMAKE_AR} /def:${CMAKE_SOURCE_DIR}/src/windower/luacore.def /machine:x86 /out:${CMAKE_BINARY_DIR}/luacore.lib
+  DEPENDS ${CMAKE_SOURCE_DIR}/src/windower/luacore.def)
+add_custom_target(luacore_lib DEPENDS ${CMAKE_BINARY_DIR}/luacore.lib)
+add_library(bootleg_windower SHARED src/windower/native.cpp)
+set_target_properties(bootleg_windower PROPERTIES OUTPUT_NAME bootleg_native)
+add_dependencies(bootleg_windower luacore_lib)
+target_link_libraries(bootleg_windower PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib"
+  "${ASHITA_SDK}/d3d8/lib/dinput8.lib" "${ASHITA_SDK}/d3d8/lib/dxguid.lib" ${CMAKE_BINARY_DIR}/luacore.lib
+  user32 gdi32 ole32)

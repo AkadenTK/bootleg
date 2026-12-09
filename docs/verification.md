@@ -114,4 +114,5 @@ resolution is about one frame (33 ms) and it relies on the reference recording's
 - Frames right after arming can be late while the encoder starts (listed in `late_frames`).
 - The audio offset was measured once, on one event, to about one frame.
 - An event already running when bootleg is loaded is not recorded.
-- Ashita v4 only.
+- Windower 4: the addon and its native module build, and Windower 4 installs and logs a test character in on the
+  test machine, but the client exits after login in that setup, so the addon has not run in game.

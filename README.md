@@ -1,7 +1,7 @@
 # bootleg
 
-Frame-accurate cutscene capture for the retail FINAL FANTASY XI client, as a plugin for Ashita v4 (Windower 4 is
-planned). It records events (cutscenes and NPC conversations) frame by frame and advances their dialog for you once
+Frame-accurate cutscene capture for the retail FINAL FANTASY XI client, as a plugin for Ashita v4 and an addon for
+Windower 4 (the Windower build compiles but has not been run in game yet). It records events (cutscenes and NPC conversations) frame by frame and advances their dialog for you once
 everything on screen has settled. What it records, and how, is defined in [`docs/spec.md`](docs/spec.md); how each
 part was checked is in [`docs/verification.md`](docs/verification.md).
 
@@ -40,7 +40,9 @@ tools/build.sh test                        # the core's unit tests, on this mach
 ```
 
 `tools/build.sh` also reads `XWIN_DIR` and `ASHITA_SDK` from `local/build.env` if that file exists. It needs
-`clang-cl`, `lld-link`, `llvm-lib`, `cmake` and `ninja`. The DLL links the C runtime statically.
+`clang-cl`, `lld-link`, `llvm-lib`, `cmake` and `ninja`. The DLLs link the C runtime statically. The same build
+produces `build/win/bootleg_native.dll` for Windower 4 (it uses the Direct3D 8 and DirectInput headers and libraries
+that come with Ashita's SDK).
 
 ## Install
 
@@ -48,6 +50,10 @@ tools/build.sh test                        # the core's unit tests, on this mach
 2. Put `ffmpeg.exe` anywhere the game can read it.
 3. In game: `/load bootleg`, then `/bootleg ffmpeg C:\path\to\ffmpeg.exe` once. Settings are saved in
    `config\bootleg\bootleg.txt` under the Ashita directory.
+
+Windower 4 (untested in game): copy `src/windower/addon/bootleg.lua` and `build/win/bootleg_native.dll` into
+`Windower\addons\bootleg\`, then `//lua load bootleg`. Commands are the same with `//bootleg`; settings and runs go
+under `addons\bootleg\data`.
 
 ## Commands
 
@@ -121,7 +127,7 @@ was cut short by `disarm`, and the video file or the reason it failed.
 
 ## Limits
 
-- Ashita v4 only for now. Windower 4 support is planned.
+- The Windower 4 addon has been built but not yet run in game (see `docs/verification.md`).
 - The `options` field of a choice (the rows' text) is not filled in.
 - Screen fades are not detected yet (`fade` is never written), and effects are not reported separately from routines.
 - Clip and routine `length` is left out.
