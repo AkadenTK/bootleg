@@ -29,10 +29,9 @@ public:
                         Ashita::PluginFlags::UseDirect3D);
     }
 
-    bool Initialize(IAshitaCore* core, ILogManager* log, uint32_t id) override {
+    bool Initialize(IAshitaCore* core, ILogManager* log, uint32_t /*id*/) override {
         core_ = core;
         log_ = log;
-        id_ = id;
         g_plugin = this;
         return true;
     }
@@ -127,7 +126,6 @@ private:
 
     IAshitaCore* core_ = nullptr;
     ILogManager* log_ = nullptr;
-    uint32_t id_ = 0;
     std::unique_ptr<bootleg::win::Bootleg> bootleg_;
 };
 

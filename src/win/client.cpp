@@ -299,8 +299,6 @@ uintptr_t game_device(const Addresses& a) {
     return dx ? read<uintptr_t>(dx + 8) : 0;
 }
 
-std::string class_name(uintptr_t object) { return descriptor_name(class_descriptor(object)); }
-
 bool is_kind_of(uintptr_t object, const char* name) {
     uintptr_t desc = class_descriptor(object);
     for (int depth = 0; desc && depth < 16; ++depth, desc = read<uintptr_t>(desc + 8))

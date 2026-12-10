@@ -25,14 +25,6 @@ uint32_t cp932_pair(uint8_t lead, uint8_t trail) {
 
 std::string game_text(std::string_view text) { return game_text_utf8(text, cp932_pair); }
 
-std::string narrow(const std::wstring& s) {
-    if (s.empty()) return {};
-    int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(size_t(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, s.data(), int(s.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
-
 int64_t now_us() {
     static const int64_t freq = [] {
         LARGE_INTEGER f;

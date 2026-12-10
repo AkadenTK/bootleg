@@ -9,7 +9,6 @@
 namespace bootleg::win {
 
 std::wstring widen(const std::string& utf8);
-std::string narrow(const std::wstring& wide);
 
 // The client's text (core/text.h) to UTF-8, decoding Shift-JIS pairs with Windows' code page 932.
 std::string game_text(std::string_view text);

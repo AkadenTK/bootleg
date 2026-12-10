@@ -74,8 +74,6 @@ private:
     void timeline_line(const std::string& line) override;
     void run_finished(const RunSummary& summary) override;
 
-    std::string run_json(const RunSummary& s, const std::string& video_error) const;
-
     HostApi& host_;
     IDirect3DDevice8* device_;
     std::string impl_;

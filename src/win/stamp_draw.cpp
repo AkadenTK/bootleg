@@ -148,7 +148,6 @@ void StampRenderer::draw(const std::string& text) {
         device_->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex));
         device_->EndScene();
     }
-    box_ = RECT{kMargin, kMargin, kMargin + w, kMargin + h};
 
     device_->ApplyStateBlock(state_block_);
     device_->SetRenderTarget(old_rt, old_depth);

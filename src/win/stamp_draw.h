@@ -20,7 +20,6 @@ public:
     void draw(const std::string& text);
 
     // The box drawn last frame, in back buffer pixels: for checking that it stays clear of the dialog box.
-    RECT last_box() const { return box_; }
 
 private:
     IDirect3DDevice8* device_ = nullptr;
@@ -34,7 +33,6 @@ private:
     uint32_t* bits_ = nullptr;
     int tex_w_ = 0, tex_h_ = 0;
     int pad_ = 2;
-    RECT box_{};
 };
 
 } // namespace bootleg::win

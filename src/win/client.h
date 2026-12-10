@@ -130,8 +130,6 @@ struct OpcodeRecord {
     int64_t hidden_rows = -1; // for the open-choice opcode: bit N set hides row N
 };
 
-// The class name the client gives an object, or "" when it has none.
-std::string class_name(uintptr_t object);
 // Whether the object's class is `name` or derives from it.
 bool is_kind_of(uintptr_t object, const char* name);
 
