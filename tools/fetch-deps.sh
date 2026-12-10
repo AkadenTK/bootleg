@@ -33,7 +33,7 @@ else
     tar xz -C "$local_dir"
   "$local_dir/$xwin_pkg/xwin" --accept-license --arch x86 --cache-dir "$local_dir/xwin-cache" \
     splat --output "$xwin_dir"
-  rm -rf "$local_dir/xwin-cache" "$local_dir/$xwin_pkg"
+  rm -rf "${local_dir:?}/xwin-cache" "${local_dir:?}/$xwin_pkg"
 fi
 
 ashita_dir="$local_dir/ashita"
@@ -51,6 +51,7 @@ fi
 if [[ -f "$local_dir/build.env" ]]; then
   echo "local/build.env exists; left as it is"
 else
+  # shellcheck disable=SC2016 # build.sh expands $root when it sources the file
   printf 'XWIN_DIR=%s\nASHITA_SDK=%s\n' '"$root/local/xwin-x86"' '"$root/local/ashita/plugins/sdk"' \
     >"$local_dir/build.env"
   echo "wrote local/build.env"

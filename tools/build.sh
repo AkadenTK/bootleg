@@ -28,7 +28,7 @@ build_win() {
 package() {
   local name="$1" stage="$root/build/package/$1"
   shift
-  rm -rf "$stage"
+  rm -rf "${stage:?}"
   mkdir -p "$stage"
   cp "$root/README.md" "$root/LICENSE" "$root/CHANGELOG.md" "$stage/"
   while (($#)); do

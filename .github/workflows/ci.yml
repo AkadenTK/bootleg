@@ -17,13 +17,13 @@ env:
   RUFF_VERSION: 0.11.13
   STYLUA_VERSION: 2.6.0
   SELENE_VERSION: 0.33.0
-  LLVM_VERSION: 18
+  LLVM_VERSION: 20
 
 jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install linters
         run: |
           pipx install "clang-format==$CLANG_FORMAT_VERSION"
@@ -42,7 +42,7 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Unit tests (address and undefined-behaviour sanitizers)
         run: tools/build.sh test
@@ -50,14 +50,14 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install the LLVM cross toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "llvm-$LLVM_VERSION"
           echo "/usr/lib/llvm-$LLVM_VERSION/bin" >> "$GITHUB_PATH"
       - name: Cache the MSVC CRT and Windows SDK
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: local/xwin-x86
           key: xwin-x86-${{ hashFiles('tools/fetch-deps.sh') }}
@@ -65,7 +65,7 @@ jobs:
         run: tools/fetch-deps.sh --accept-microsoft-license
       - name: Build and package
         run: tools/build.sh package
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: dist/*.zip
@@ -78,8 +78,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: packages
           path: dist
