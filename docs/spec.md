@@ -195,7 +195,7 @@ black box. Implementations check, and say in their verification document, that t
 dialog box.
 
 ```
-F000344 E0615 c00132 | GATE | tlk0>Nonterene kesu>Akaden +2
+F000344 E0615 c00132 | GATE | tlk0>Nonterene kesu>Player +2
 ```
 
 - `F` frame number, `E` event id, `c` event clock (`E----` and `c----` outside an event).

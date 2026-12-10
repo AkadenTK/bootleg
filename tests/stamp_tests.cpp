@@ -19,11 +19,11 @@ TEST(stamp_spec_example) {
     };
     // listed out of order: the stamp puts routines first, then clips no routine started, then the rest
     start(Kind::Clip, "or20", "Nonterene", "oro1");
-    start(Kind::Clip, "idl0", "Akaden");
+    start(Kind::Clip, "idl0", "Player");
     start(Kind::Routine, "oro1", "Nonterene");
     start(Kind::Effect, "kesu", "A");
     start(Kind::Routine, "tlk0", "B");
-    CHECK_EQ(stamp_text(r), std::string("F000344 E0615 c00132 | GATE | oro1>Nonterene tlk0>B idl0>Akaden +2"));
+    CHECK_EQ(stamp_text(r), std::string("F000344 E0615 c00132 | GATE | oro1>Nonterene tlk0>B idl0>Player +2"));
 }
 
 TEST(stamp_outside_event) {

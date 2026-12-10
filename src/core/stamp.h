@@ -6,7 +6,7 @@
 
 namespace bootleg {
 
-// `F000344 E0615 c00132 | GATE | tlk0>Nonterene kesu>Akaden +2`
+// `F000344 E0615 c00132 | GATE | tlk0>Nonterene kesu>Player +2`
 std::string stamp_text(const FrameRecord& rec);
 
 } // namespace bootleg
