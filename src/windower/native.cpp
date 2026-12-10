@@ -14,13 +14,14 @@
 #include <string>
 #include <vector>
 
+#include "bootleg_version.h"
 #include "win/client.h"
 #include "win/host.h"
 #include "windower/lua_api.h"
 
 namespace {
 
-constexpr const char* kImpl = "bootleg-windower 0.1.0";
+constexpr const char* kImpl = "bootleg-windower " BOOTLEG_VERSION;
 
 using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice8*, const RECT*, const RECT*, HWND, const RGNDATA*);
 using BeginSceneFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice8*);
@@ -154,6 +155,12 @@ void uninstall() {
 
 // ---- Lua functions ----
 
+// version() -> "0.8.0", the release this module was built as
+int l_version(lua_State* L) {
+    lua_pushstring(L, BOOTLEG_VERSION);
+    return 1;
+}
+
 // start(config_dir) -> ok, error
 int l_start(lua_State* L) {
     g_host.config_dir_ = luaL_checklstring(L, 1, nullptr);
@@ -211,8 +218,8 @@ int l_stop(lua_State* L) {
 }
 
 const luaL_Reg kFunctions[] = {
-    {"start", l_start},       {"command", l_command}, {"packet", l_packet},
-    {"messages", l_messages}, {"stop", l_stop},       {nullptr, nullptr},
+    {"version", l_version},   {"start", l_start}, {"command", l_command}, {"packet", l_packet},
+    {"messages", l_messages}, {"stop", l_stop},   {nullptr, nullptr},
 };
 
 } // namespace

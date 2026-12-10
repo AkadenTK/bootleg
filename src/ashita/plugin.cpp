@@ -4,11 +4,10 @@
 #include <memory>
 #include <string>
 
+#include "bootleg_version.h"
 #include "win/host.h"
 
 namespace {
-
-constexpr const char* kVersion = "0.1.0";
 
 class Plugin;
 Plugin* g_plugin = nullptr; // for Ashita's plain-function input callbacks
@@ -19,7 +18,10 @@ public:
     const char* GetAuthor() const override { return "Akaden"; }
     const char* GetDescription() const override { return "Frame-accurate cutscene capture."; }
     const char* GetLink() const override { return "https://github.com/AkadenTK/bootleg"; }
-    double GetVersion() const override { return 0.1; }
+    // Ashita shows a plugin's version as a number: 0.8.1 reads 0.81. run.json carries the full version.
+    double GetVersion() const override {
+        return BOOTLEG_VERSION_MAJOR + BOOTLEG_VERSION_MINOR / 10.0 + BOOTLEG_VERSION_PATCH / 100.0;
+    }
     int32_t GetPriority() const override { return 0; }
     uint32_t GetFlags() const override {
         return uint32_t(Ashita::PluginFlags::UseCommands | Ashita::PluginFlags::UsePackets |
@@ -41,7 +43,7 @@ public:
     }
 
     bool Direct3DInitialize(IDirect3DDevice8* device) override {
-        bootleg_ = std::make_unique<bootleg::win::Bootleg>(*this, device, std::string("bootleg-ashita ") + kVersion);
+        bootleg_ = std::make_unique<bootleg::win::Bootleg>(*this, device, "bootleg-ashita " BOOTLEG_VERSION);
         core_->GetInputManager()->GetKeyboard()->AddCallback("bootleg", nullptr, &Plugin::on_device_state, nullptr);
         return true;
     }

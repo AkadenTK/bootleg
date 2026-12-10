@@ -1,11 +1,12 @@
 -- bootleg for Windower 4: frame-accurate cutscene capture. The work is done by bootleg_native.dll, next to this file.
 _addon.name = 'bootleg'
 _addon.author = 'Akaden'
-_addon.version = '0.1.0'
 _addon.commands = { 'bootleg' }
 
 package.cpath = windower.addon_path .. '?.dll;' .. package.cpath
 local native = require('bootleg_native')
+-- The version is built into the native module from the repository's VERSION file, so the two never disagree.
+_addon.version = native.version()
 
 -- The game's Direct3D device exists once the game draws, so starting is retried each frame until it works.
 local started, last_error = false, nil

@@ -1,0 +1,93 @@
+# Lint, unit tests and both packages on every push and pull request. A tag vX.Y.Z also creates a draft GitHub
+# release with both packages attached (docs/RELEASING.md).
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CLANG_FORMAT_VERSION: 19.1.7
+  RUFF_VERSION: 0.11.13
+  STYLUA_VERSION: 2.6.0
+  SELENE_VERSION: 0.33.0
+  LLVM_VERSION: 18
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install linters
+        run: |
+          pipx install "clang-format==$CLANG_FORMAT_VERSION"
+          pipx install "ruff==$RUFF_VERSION"
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/stylua.zip" \
+            "https://github.com/JohnnyMorganz/StyLua/releases/download/v$STYLUA_VERSION/stylua-linux-x86_64.zip"
+          curl -fsSL -o "$RUNNER_TEMP/selene.zip" \
+            "https://github.com/Kampfkarren/selene/releases/download/$SELENE_VERSION/selene-light-$SELENE_VERSION-linux.zip"
+          unzip -q "$RUNNER_TEMP/stylua.zip" -d "$RUNNER_TEMP/bin"
+          unzip -q "$RUNNER_TEMP/selene.zip" -d "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/"*
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: tools/lint.sh
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Unit tests (address and undefined-behaviour sanitizers)
+        run: tools/build.sh test
+
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the LLVM cross toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "llvm-$LLVM_VERSION"
+          echo "/usr/lib/llvm-$LLVM_VERSION/bin" >> "$GITHUB_PATH"
+      - name: Cache the MSVC CRT and Windows SDK
+        uses: actions/cache@v4
+        with:
+          path: local/xwin-x86
+          key: xwin-x86-${{ hashFiles('tools/fetch-deps.sh') }}
+      - name: Fetch the CRT, Windows SDK and Ashita SDK
+        run: tools/fetch-deps.sh --accept-microsoft-license
+      - name: Build and package
+        run: tools/build.sh package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [lint, test, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - name: Release notes from CHANGELOG.md
+        run: tools/release-notes.sh "${GITHUB_REF_NAME}" > "$RUNNER_TEMP/notes.md"
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --draft --verify-tag \
+            --title "bootleg ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"

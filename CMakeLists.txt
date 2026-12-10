@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-project(bootleg CXX)
+
+# The version lives in one place, the VERSION file; everything else is generated from it (docs/RELEASING.md).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" BOOTLEG_VERSION LIMIT_COUNT 1)
+project(bootleg VERSION ${BOOTLEG_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,7 +22,8 @@ add_library(bootleg_core STATIC
   src/core/timeline.cpp
   src/core/turn.cpp
 )
-target_include_directories(bootleg_core PUBLIC src)
+target_include_directories(bootleg_core PUBLIC src ${CMAKE_BINARY_DIR}/generated)
+configure_file(src/version.h.in ${CMAKE_BINARY_DIR}/generated/bootleg_version.h @ONLY)
 
 if(BOOTLEG_HOST_TESTS)
   enable_testing()
@@ -33,6 +37,16 @@ endif()
 if(NOT WIN32)
   message(FATAL_ERROR "Configure with cmake/clang-cl-x86.cmake (tools/build.sh), or -DBOOTLEG_HOST_TESTS=ON for the tests.")
 endif()
+
+enable_language(RC)
+
+# A Windows version resource for a DLL target, so its file properties show the release.
+function(bootleg_version_resource target file_name description)
+  set(RC_FILE_NAME ${file_name})
+  set(RC_DESCRIPTION ${description})
+  configure_file(${CMAKE_SOURCE_DIR}/src/version.rc.in ${CMAKE_BINARY_DIR}/generated/${target}.rc @ONLY)
+  target_sources(${target} PRIVATE ${CMAKE_BINARY_DIR}/generated/${target}.rc)
+endfunction()
 
 add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 add_compile_options(/W3 /utf-8 -Wno-microsoft-include -Wno-nonportable-include-path -Wno-pragma-pack)
@@ -54,11 +68,12 @@ target_link_libraries(bootleg_win PUBLIC bootleg_core)
 if(NOT ASHITA_SDK)
   message(FATAL_ERROR "Set ASHITA_SDK to Ashita v4's plugins/sdk directory.")
 endif()
-target_include_directories(bootleg_win PUBLIC "${ASHITA_SDK}/d3d8/includes")
+target_include_directories(bootleg_win SYSTEM PUBLIC "${ASHITA_SDK}/d3d8/includes")
 
 add_library(bootleg_ashita SHARED src/ashita/plugin.cpp src/ashita/exports.def)
 set_target_properties(bootleg_ashita PROPERTIES OUTPUT_NAME bootleg)
-target_include_directories(bootleg_ashita PRIVATE "${ASHITA_SDK}")
+target_include_directories(bootleg_ashita SYSTEM PRIVATE "${ASHITA_SDK}")
+bootleg_version_resource(bootleg_ashita bootleg.dll "bootleg for Ashita v4: frame-accurate cutscene capture")
 # The SDK asks for Psapi.lib by that spelling; the xwin libraries are lower-case.
 target_link_options(bootleg_ashita PRIVATE /nodefaultlib:Psapi.lib)
 target_link_libraries(bootleg_ashita PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib" user32 gdi32 psapi ole32)
@@ -71,6 +86,7 @@ add_custom_target(luacore_lib DEPENDS ${CMAKE_BINARY_DIR}/luacore.lib)
 add_library(bootleg_windower SHARED src/windower/native.cpp)
 set_target_properties(bootleg_windower PROPERTIES OUTPUT_NAME bootleg_native)
 add_dependencies(bootleg_windower luacore_lib)
+bootleg_version_resource(bootleg_windower bootleg_native.dll "bootleg for Windower 4: frame-accurate cutscene capture")
 target_link_libraries(bootleg_windower PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib"
   "${ASHITA_SDK}/d3d8/lib/dinput8.lib" "${ASHITA_SDK}/d3d8/lib/dxguid.lib" ${CMAKE_BINARY_DIR}/luacore.lib
   user32 gdi32 ole32)
