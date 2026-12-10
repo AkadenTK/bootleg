@@ -3,15 +3,38 @@ _addon.name = 'bootleg'
 _addon.author = 'Akaden'
 _addon.commands = { 'bootleg' }
 
+local config = require('config')
+
 package.cpath = windower.addon_path .. '?.dll;' .. package.cpath
 local native = require('bootleg_native')
 -- The version is built into the native module from the repository's VERSION file, so the two never disagree.
 _addon.version = native.version()
 
+-- Settings travel between Lua and the native module as "key = value" lines. Numbers become Lua numbers so that
+-- the config library keeps their type in data/settings.xml.
+local function parse(text)
+    local t = {}
+    for key, value in text:gmatch('([%w_]+) = ([^\n]*)') do
+        t[key] = tonumber(value) or value
+    end
+    return t
+end
+
+local defaults = parse(native.defaults())
+local settings = config.load(defaults)
+
+local function settings_text()
+    local lines = {}
+    for key in pairs(defaults) do
+        lines[#lines + 1] = key .. ' = ' .. tostring(settings[key])
+    end
+    return table.concat(lines, '\n')
+end
+
 -- The game's Direct3D device exists once the game draws, so starting is retried each frame until it works.
 local started, last_error = false, nil
 local function start()
-    local ok, err = native.start(windower.addon_path .. 'data')
+    local ok, err = native.start(windower.addon_path .. 'data', settings_text())
     if ok then
         started = true
     elseif err ~= last_error then
@@ -38,6 +61,14 @@ windower.register_event('prerender', function()
     end
     for _, line in ipairs(native.messages()) do
         windower.add_to_chat(207, '[bootleg] ' .. line)
+    end
+    local saved = native.saved_settings()
+    if saved then
+        for key, value in pairs(parse(saved)) do
+            settings[key] = value
+        end
+        -- 'all': one set of settings for every character, so no character name is written to the file.
+        config.save(settings, 'all')
     end
 end)
 

@@ -17,7 +17,7 @@ BreakConstructorInitializers: BeforeColon
 Cpp11BracedListStyle: true
 FixNamespaceComments: true
 IncludeBlocks: Preserve
-SortIncludes: CaseSensitive
+SortIncludes: Never
 SpacesBeforeTrailingComments: 1
 ReflowComments: false
 AlignTrailingComments:

@@ -40,6 +40,22 @@ TEST(run_preroll_and_post) {
     CHECK(s.sink.lines[1].rfind("{\"frame\":40,\"present_us\":0,", 0) == 0);
 }
 
+TEST(run_without_timeline_writes_no_lines) {
+    Sim s;
+    std::string err;
+    s.session.disarm();
+    CHECK(apply_setting(s.session.settings(), "timeline", "off", err));
+    s.session.arm(1920, 1080);
+    quiet(s, 0, 600, [&](int64_t f, Observation& o) { event(o, f, 100, 200); });
+    CHECK(s.sink.lines.empty());
+    // The run itself is the same: its frames, present times and events still go to run.json.
+    CHECK_EQ(s.sink.finished.size(), size_t(1));
+    const RunSummary& r = s.sink.finished[0];
+    CHECK_EQ(r.first_frame, 40);
+    CHECK_EQ(r.present_us.size(), size_t(221));
+    CHECK_EQ(r.events.size(), size_t(1));
+}
+
 TEST(run_preroll_shorter_than_pre) {
     Sim s;
     quiet(s, 0, 400, [&](int64_t f, Observation& o) { event(o, f, 20, 50); });

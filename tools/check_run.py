@@ -7,6 +7,9 @@ Checks: the header; one row per frame, numbered without gaps from run.json's fir
 event clock moving by each frame's step; every press 'hold' frames after its gate opened (or forced after 900 frames
 of a closed gate); video.mkv having one frame per row with timestamps equal to present_us (to the microsecond);
 run.json agreeing with the rows. Prints present-interval statistics. Exits 1 if any check fails.
+
+A run recorded with `timeline off` has no timeline.jsonl. For it only the video is checked: frame_count frames, with
+timestamps rising from 0. The gate, the presses and the event clock can't be checked without the timeline.
 """
 
 import argparse
@@ -18,12 +21,52 @@ from itertools import pairwise
 from pathlib import Path
 
 
+def video_pts(args):
+    """The video's frame timestamps in microseconds."""
+    probe = subprocess.run(
+        [
+            args.ffprobe,
+            '-v',
+            'error',
+            '-select_streams',
+            'v:0',
+            '-show_entries',
+            'packet=pts_time',
+            '-of',
+            'csv=p=0',
+            str(args.run_dir / 'video.mkv'),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return [round(float(x) * 1e6) for x in probe.stdout.split()]
+
+
+def check_video_only(args, run):
+    pts = video_pts(args)
+    problems = []
+    if len(pts) != run['frame_count']:
+        problems.append(f'video has {len(pts)} frames for frame_count {run["frame_count"]}')
+    if not pts or pts[0] != 0 or any(b <= a for a, b in pairwise(pts)):
+        problems.append('video timestamps not rising from 0')
+    print(f'{args.run_dir.name}: recorded with the timeline off; checking the video only')
+    print(
+        f'video: {len(pts)} frames, first frame {run["first_frame"]}, '
+        f'late frames in run.json: {len(run["late_frames"])}'
+    )
+    for p in problems:
+        print('FAIL:', p)
+    return 1 if problems else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('run_dir', type=Path)
     ap.add_argument('--ffprobe', default='ffprobe')
     args = ap.parse_args()
     run = json.loads((args.run_dir / 'run.json').read_text())
+    if not run['settings'].get('timeline', True):
+        return check_video_only(args, run)
     lines = (args.run_dir / 'timeline.jsonl').read_text().splitlines()
     header, rows = json.loads(lines[0]), [json.loads(line) for line in lines[1:]]
     problems = []
@@ -70,23 +113,7 @@ def main():
             open_since = None
 
     # Video: frame count and timestamps.
-    probe = subprocess.run(
-        [
-            args.ffprobe,
-            '-v',
-            'error',
-            '-select_streams',
-            'v:0',
-            '-show_entries',
-            'packet=pts_time',
-            '-of',
-            'csv=p=0',
-            str(args.run_dir / 'video.mkv'),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    pts = [round(float(x) * 1e6) for x in probe.stdout.split()]
+    pts = video_pts(args)
     check(len(pts) == len(rows), f'video has {len(pts)} frames for {len(rows)} rows')
     mismatch = sum(1 for a, b in zip(pts, pres, strict=False) if a != b)
     check(mismatch == 0, f'{mismatch} video timestamps differ from present_us')

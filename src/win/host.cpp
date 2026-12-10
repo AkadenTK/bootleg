@@ -50,7 +50,10 @@ std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::stri
         .field("pre", st.pre)
         .field("post", st.post)
         .field("grace", st.grace)
-        .field("video", st.lossless ? "lossless" : "near-lossless");
+        .field("video", st.lossless ? "lossless" : "near-lossless")
+        .field("qp", st.qp)
+        .field("audio", st.audio)
+        .field("timeline", st.timeline);
     j.key("choices").begin_array();
     for (int c : st.choices) j.value(c);
     j.end_array().end_object();
@@ -96,21 +99,31 @@ Bootleg::~Bootleg() {
 }
 
 void Bootleg::load_settings() {
-    std::ifstream in(std::filesystem::path(widen(host_.config_dir() + "\\bootleg.txt")), std::ios::binary);
-    if (in) {
-        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        std::vector<std::string> problems;
-        session_.settings() = parse_settings(text, problems);
-        for (const std::string& p : problems) host_.print("bootleg.txt " + p);
-    }
-    if (session_.settings().out_dir.empty()) session_.settings().out_dir = host_.config_dir() + "\\runs";
+    std::optional<SettingList> saved = host_.load_settings();
+    if (!saved) return save_settings(); // first start: write the defaults so there is a file to edit
+    std::vector<std::string> problems;
+    session_.settings() = from_list(*saved, problems);
+    for (const std::string& p : problems) host_.print("settings: " + p + " (using the default)");
 }
 
 void Bootleg::save_settings() {
-    make_dirs(host_.config_dir());
-    std::ofstream out(std::filesystem::path(widen(host_.config_dir() + "\\bootleg.txt")),
-                      std::ios::binary | std::ios::trunc);
-    out << serialize(session_.settings());
+    make_dirs(host_.data_dir());
+    host_.save_settings(to_list(session_.settings()));
+}
+
+std::string Bootleg::runs_dir() const {
+    return armed_settings_.out_dir.empty() ? host_.data_dir() + "\\runs" : armed_settings_.out_dir;
+}
+
+Settings Bootleg::run_settings() const {
+    Settings s = armed_settings_;
+    const Settings& now = session_.settings();
+    s.mode = now.mode;
+    s.mode_hold = now.mode_hold;
+    s.hold = now.hold;
+    s.choices = now.choices;
+    s.stamp = now.stamp;
+    return s;
 }
 
 void Bootleg::command(const std::string& line) {
@@ -130,8 +143,8 @@ void Bootleg::command(const std::string& line) {
         words >> sub;
         if (sub == "trace") {
             std::getline(words >> std::ws, path);
-            if (path.empty()) path = host_.config_dir() + "\\trace_" + local_stamp() + ".jsonl";
-            make_dirs(host_.config_dir());
+            if (path.empty()) path = host_.data_dir() + "\\trace_" + local_stamp() + ".jsonl";
+            make_dirs(host_.data_dir());
             host_.print(game_.trace(path) ? "trace: " + path : "can't write " + path);
             return;
         }
@@ -167,13 +180,22 @@ void Bootleg::command(const std::string& line) {
         host_.print("choose " + std::to_string(ch->value) +
                     (session_.advance().waiting() ? "" : " (queued as the next answer)"));
     } else if (auto* set = std::get_if<cmd::Set>(&c)) {
-        if (!apply_setting(session_.settings(), set->key, set->value, error)) {
-            host_.print(error);
-            return;
+        Settings next = session_.settings();
+        if (!apply_setting(next, set->key, set->value, error)) return host_.print(error);
+        if (set->key == "ffmpeg" && GetFileAttributesW(widen(next.ffmpeg).c_str()) == INVALID_FILE_ATTRIBUTES)
+            return host_.print("no file at " + next.ffmpeg + "; give the full path to ffmpeg.exe");
+        session_.settings() = next;
+        std::string note;
+        if (set->key == "choices") {
+            // Answers belong to this session: they go to the press logic now and are not saved.
+            session_.advance().set_answers(session_.settings().choices);
+        } else {
+            save_settings();
+            static const std::vector<std::string> live = {"mode", "hold", "stamp"};
+            if (session_.armed() && std::find(live.begin(), live.end(), set->key) == live.end())
+                note = " (from the next arm)";
         }
-        if (set->key == "choices") session_.advance().set_answers(session_.settings().choices);
-        save_settings();
-        host_.print(set->key + " = " + (set->key == "mode" ? mode_text(session_.settings()) : set->value));
+        host_.print(set->key + " = " + setting_text(session_.settings(), set->key) + note);
     }
 }
 
@@ -200,22 +222,34 @@ void Bootleg::status() {
             << "), max " << cs.max_us << " us";
         host_.print(os2.str());
     }
-    host_.print("out " + s.out_dir + ", ffmpeg " + (s.ffmpeg.empty() ? "(not set)" : s.ffmpeg));
+    host_.print("video " + setting_text(s, "video") + (s.lossless ? "" : ", qp " + std::to_string(s.qp)) + ", audio " +
+                setting_text(s, "audio") + ", timeline " + setting_text(s, "timeline") + ", pre " +
+                setting_text(s, "pre") + " s, post " + setting_text(s, "post") + " s, grace " +
+                setting_text(s, "grace") + " s");
+    host_.print("out " + (s.out_dir.empty() ? host_.data_dir() + "\\runs" : s.out_dir) + ", ffmpeg " +
+                (s.ffmpeg.empty() ? "(not set)" : s.ffmpeg));
 }
 
 void Bootleg::arm() {
     if (session_.armed()) return host_.print("already armed");
-    Settings& s = session_.settings();
+    const Settings& s = session_.settings();
+    if (s.ffmpeg.empty()) return host_.print("set the path to ffmpeg.exe first: ffmpeg C:\\path\\to\\ffmpeg.exe");
+    armed_settings_ = s;
+    const std::string out = runs_dir();
     std::string error;
-    if (!make_dirs(s.out_dir)) return host_.print("can't create the output directory " + s.out_dir);
+    if (!make_dirs(out)) return host_.print("can't create the output directory " + out);
     if (!capture_.begin(device_, error)) return host_.print("can't capture: " + error);
-    if (s.stamp && !stamp_.init(device_, capture_.height(), error)) {
-        capture_.release();
-        return host_.print("can't draw the stamp: " + error);
+    // The stamp renderer is made even with the stamp off, so `stamp on` works while armed.
+    if (!stamp_.init(device_, capture_.height(), error)) {
+        if (s.stamp) {
+            capture_.release();
+            return host_.print("can't draw the stamp: " + error);
+        }
+        host_.log("stamp renderer unavailable: " + error);
     }
-    buffer_dir_ = s.out_dir + "\\.buffer_" + local_stamp();
+    buffer_dir_ = out + "\\.buffer_" + local_stamp();
     encoder_ = std::make_unique<Encoder>();
-    Encoder::Config cfg{s.ffmpeg, buffer_dir_, s.lossless, capture_.width(), capture_.height()};
+    Encoder::Config cfg{s.ffmpeg, buffer_dir_, s.lossless, s.qp, capture_.width(), capture_.height()};
     if (!encoder_->start(cfg, error)) {
         encoder_.reset();
         capture_.release();
@@ -223,7 +257,7 @@ void Bootleg::arm() {
         return host_.print("can't start the encoder: " + error);
     }
     if (!game_.set_30fps(true)) host_.print("warning: could not set the client to 30 fps");
-    if (!audio_.start(buffer_dir_ + "\\audio.raw", error)) host_.print("no audio capture: " + error);
+    if (s.audio && !audio_.start(buffer_dir_ + "\\audio.raw", error)) host_.print("no audio capture: " + error);
     {
         std::lock_guard<std::mutex> lock(input_mu_);
         key_next_.reset();
@@ -233,7 +267,7 @@ void Bootleg::arm() {
     session_.arm(capture_.width(), capture_.height());
     arm_us_ = now_us();
     host_.print("armed: " + std::to_string(capture_.width()) + "x" + std::to_string(capture_.height()) + ", " +
-                mode_text(s) + ", runs go to " + s.out_dir);
+                mode_text(s) + ", runs go to " + out);
     host_.log("armed, buffer " + buffer_dir_);
 }
 
@@ -365,19 +399,20 @@ void Bootleg::measure_tick(int64_t now) {
        << sum / int64_t(v.size()) << " us, median " << v[v.size() / 2] << ", p95 " << v[v.size() * 95 / 100] << ", max "
        << v.back() << ", over 50 ms " << late;
     host_.print(os.str());
-    const std::string path = host_.config_dir() + "\\measure_" + local_stamp() + ".txt";
+    const std::string path = host_.data_dir() + "\\measure_" + local_stamp() + ".txt";
     std::ostringstream all;
     all << "# " << os.str() << "\n";
     for (int64_t x : intervals_) all << x << "\n";
-    make_dirs(host_.config_dir());
+    make_dirs(host_.data_dir());
     write_file(path, all.str());
     host_.print("intervals written to " + path);
 }
 
 void Bootleg::run_started(const std::string& name) {
-    run_dir_ = session_.settings().out_dir + "\\" + name;
+    run_dir_ = runs_dir() + "\\" + name;
     make_dirs(run_dir_);
-    timeline_.open(std::filesystem::path(widen(run_dir_ + "\\timeline.jsonl")), std::ios::binary | std::ios::trunc);
+    if (armed_settings_.timeline)
+        timeline_.open(std::filesystem::path(widen(run_dir_ + "\\timeline.jsonl")), std::ios::binary | std::ios::trunc);
     host_.print("run " + name + " started");
 }
 
@@ -385,7 +420,7 @@ void Bootleg::timeline_line(const std::string& line) { timeline_ << line << '\n'
 
 void Bootleg::run_finished(const RunSummary& summary) {
     timeline_.close();
-    RunMeta meta{impl_, session_.settings(), capture_.width(), capture_.height(), "none", ""};
+    RunMeta meta{impl_, run_settings(), capture_.width(), capture_.height(), "none", ""};
     const std::string dir = run_dir_;
     // The run's audio: the game's output from the run's first frame for as long as the video lasts.
     struct AudioCut {
@@ -397,7 +432,7 @@ void Bootleg::run_finished(const RunSummary& summary) {
     } cut;
     if (audio_.running()) {
         cut.on = true;
-        cut.ffmpeg = session_.settings().ffmpeg;
+        cut.ffmpeg = armed_settings_.ffmpeg;
         cut.raw = buffer_dir_ + "\\audio.raw";
         cut.format = audio_.format();
         cut.blocks = audio_.blocks();

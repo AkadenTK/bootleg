@@ -66,6 +66,20 @@ std::string seconds_text(double v) {
     return os.str();
 }
 
+// A path may be given in double quotes, as Windows shows paths with spaces.
+std::string_view unquote(std::string_view s) {
+    if (s.size() >= 2 && s.front() == '"' && s.back() == '"') s = trim(s.substr(1, s.size() - 2));
+    return s;
+}
+
+bool parse_switch(std::string_view value, bool& out) {
+    const std::string v = lower(value);
+    if (v == "on") out = true;
+    else if (v == "off") out = false;
+    else return false;
+    return true;
+}
+
 } // namespace
 
 std::string mode_text(const Settings& s) {
@@ -82,28 +96,30 @@ bool apply_setting(Settings& s, std::string_view key_in, std::string_view value_
     std::string_view value = trim(value_in);
     if (key == "mode") {
         std::string v = lower(value);
+        int n = 0;
         if (v == "gated") s.mode = Mode::Gated;
         else if (v == "manual") s.mode = Mode::Manual;
-        else if (v.rfind("hold", 0) == 0 && parse_int(std::string_view(v).substr(4), 0, 100000, s.mode_hold))
+        else if (v.rfind("hold", 0) == 0 && parse_int(std::string_view(v).substr(4), 0, 100000, n)) {
             s.mode = Mode::Hold;
-        else return error = "mode is gated, hold N or manual", false;
+            s.mode_hold = n;
+        } else return error = "mode is gated, hold N (N frames, 0 or more) or manual", false;
     } else if (key == "hold") {
         if (!parse_int(value, 1, 100000, s.hold)) return error = "hold is a whole number of frames, 1 or more", false;
     } else if (key == "choices") {
         if (!parse_choices(value, s.choices))
             return error = "choices are row numbers from 1, comma-separated (2,1), or none", false;
-    } else if (key == "stamp") {
-        std::string v = lower(value);
-        if (v == "on") s.stamp = true;
-        else if (v == "off") s.stamp = false;
-        else return error = "stamp is on or off", false;
+    } else if (key == "stamp" || key == "audio" || key == "timeline") {
+        bool& target = key == "stamp" ? s.stamp : key == "audio" ? s.audio : s.timeline;
+        if (!parse_switch(value, target)) return error = key + " is on or off", false;
     } else if (key == "pre" || key == "post" || key == "grace") {
         double& target = key == "pre" ? s.pre : key == "post" ? s.post : s.grace;
         if (!parse_seconds(value, target)) return error = key + " is a number of seconds from 0 to 600", false;
     } else if (key == "out") {
+        value = unquote(value);
         if (value.empty()) return error = "out needs a directory", false;
         s.out_dir = std::string(value);
     } else if (key == "ffmpeg") {
+        value = unquote(value);
         if (value.empty()) return error = "ffmpeg needs the path to ffmpeg.exe", false;
         s.ffmpeg = std::string(value);
     } else if (key == "video") {
@@ -111,30 +127,66 @@ bool apply_setting(Settings& s, std::string_view key_in, std::string_view value_
         if (v == "near" || v == "near-lossless") s.lossless = false;
         else if (v == "lossless") s.lossless = true;
         else return error = "video is near (near-lossless H.264) or lossless (FFV1)", false;
+    } else if (key == "qp") {
+        if (!parse_int(value, 0, 51, s.qp)) return error = "qp is a whole number from 0 (best) to 51 (smallest)", false;
     } else {
         return error = "unknown setting '" + key + "'", false;
     }
     return true;
 }
 
-std::string serialize(const Settings& s) {
-    std::ostringstream os;
-    os << "# bootleg settings\n"
-       << "mode = " << mode_text(s) << "\n"
-       << "hold = " << s.hold << "\n"
-       << "choices = " << join_choices(s.choices) << "\n"
-       << "stamp = " << (s.stamp ? "on" : "off") << "\n"
-       << "pre = " << seconds_text(s.pre) << "\n"
-       << "post = " << seconds_text(s.post) << "\n"
-       << "grace = " << seconds_text(s.grace) << "\n"
-       << "out = " << s.out_dir << "\n"
-       << "ffmpeg = " << s.ffmpeg << "\n"
-       << "video = " << (s.lossless ? "lossless" : "near") << "\n";
-    return os.str();
+const std::vector<std::string>& saved_keys() {
+    static const std::vector<std::string> keys = {"mode", "hold",   "stamp", "pre", "post",  "grace",
+                                                  "out",  "ffmpeg", "video", "qp",  "audio", "timeline"};
+    return keys;
 }
 
-Settings parse_settings(std::string_view text, std::vector<std::string>& problems) {
+std::string setting_text(const Settings& s, std::string_view key) {
+    if (key == "mode") return mode_text(s);
+    if (key == "hold") return std::to_string(s.hold);
+    if (key == "choices") return join_choices(s.choices);
+    if (key == "stamp") return s.stamp ? "on" : "off";
+    if (key == "audio") return s.audio ? "on" : "off";
+    if (key == "timeline") return s.timeline ? "on" : "off";
+    if (key == "pre") return seconds_text(s.pre);
+    if (key == "post") return seconds_text(s.post);
+    if (key == "grace") return seconds_text(s.grace);
+    if (key == "out") return s.out_dir;
+    if (key == "ffmpeg") return s.ffmpeg;
+    if (key == "video") return s.lossless ? "lossless" : "near";
+    if (key == "qp") return std::to_string(s.qp);
+    return {};
+}
+
+SettingList to_list(const Settings& s) {
+    SettingList out;
+    for (const std::string& key : saved_keys()) out.emplace_back(key, setting_text(s, key));
+    return out;
+}
+
+Settings from_list(const SettingList& list, std::vector<std::string>& problems) {
     Settings s;
+    for (const auto& [key, value] : list) {
+        const std::string k = lower(trim(key));
+        if ((k == "out" || k == "ffmpeg") && trim(value).empty()) continue; // unset paths
+        if (k == "choices") {
+            problems.push_back("choices are not saved; give them with the choices command");
+            continue;
+        }
+        std::string error;
+        if (!apply_setting(s, k, value, error)) problems.push_back(error);
+    }
+    return s;
+}
+
+std::string to_text(const SettingList& list) {
+    std::string out;
+    for (const auto& [key, value] : list) out += key + " = " + value + "\n";
+    return out;
+}
+
+SettingList from_text(std::string_view text, std::vector<std::string>& problems) {
+    SettingList out;
     int line_no = 0;
     while (!text.empty()) {
         size_t nl = text.find('\n');
@@ -147,12 +199,9 @@ Settings parse_settings(std::string_view text, std::vector<std::string>& problem
             problems.push_back("line " + std::to_string(line_no) + ": no '='");
             continue;
         }
-        std::string_view key = trim(line.substr(0, eq)), value = trim(line.substr(eq + 1));
-        if ((key == "out" || key == "ffmpeg") && value.empty()) continue; // unset paths
-        std::string error;
-        if (!apply_setting(s, key, value, error)) problems.push_back("line " + std::to_string(line_no) + ": " + error);
+        out.emplace_back(std::string(trim(line.substr(0, eq))), std::string(trim(line.substr(eq + 1))));
     }
-    return s;
+    return out;
 }
 
 bool parse_command(std::string_view line, Command& out, std::string& error) {
@@ -182,8 +231,9 @@ bool parse_command(std::string_view line, Command& out, std::string& error) {
 }
 
 std::string help_text() {
-    return "arm | disarm | status | choose N | mode gated|hold N|manual | hold N | choices 2,1|none | "
-           "stamp on|off | pre S | post S | grace S | out DIR | ffmpeg PATH | video near|lossless";
+    return "arm | disarm | status | choose N | choices 2,1|none | mode gated|hold N|manual | hold N | stamp on|off | "
+           "pre S | post S | grace S | out DIR | ffmpeg PATH | video near|lossless | qp N | audio on|off | "
+           "timeline on|off | measure S | debug [trace [FILE]|trace off]";
 }
 
 } // namespace bootleg

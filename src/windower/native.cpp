@@ -2,8 +2,8 @@
 // addons commands, packets and chat, but no Direct3D or input hooks, so this module installs its own: it replaces
 // Present and BeginScene in the game device's method table and GetDeviceState in the keyboard's
 // (docs/INTERNALS.md, "Windower"). Everything else is the shared code in win/host.h.
-#include <d3d8.h>
 #include <windows.h>
+#include <d3d8.h>
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 
@@ -11,6 +11,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,12 +41,29 @@ public:
         chat_.push_back(line);
     }
     void log(const std::string& line) override { OutputDebugStringA(("[bootleg] " + line + "\n").c_str()); }
-    std::string config_dir() override { return config_dir_; }
+    std::string data_dir() override { return data_dir_; }
+
+    // The addon keeps the settings in data\settings.xml with Windower's config library. It hands them over in
+    // start() and takes changed ones back from saved_settings().
+    std::optional<bootleg::SettingList> load_settings() override {
+        std::lock_guard<std::mutex> lock(mu_);
+        std::vector<std::string> problems;
+        bootleg::SettingList list = bootleg::from_text(settings_text_, problems);
+        for (const std::string& p : problems) chat_.push_back("settings: " + p);
+        return list;
+    }
+    void save_settings(const bootleg::SettingList& list) override {
+        std::lock_guard<std::mutex> lock(mu_);
+        settings_text_ = bootleg::to_text(list);
+        saved_ = settings_text_;
+    }
 
     std::mutex mu_;
     std::deque<std::string> chat_;
     std::deque<std::string> commands_;
-    std::string config_dir_;
+    std::string data_dir_;
+    std::string settings_text_;
+    std::optional<std::string> saved_; // changed settings the addon hasn't written to settings.xml yet
 };
 
 Host g_host;
@@ -161,9 +179,19 @@ int l_version(lua_State* L) {
     return 1;
 }
 
-// start(config_dir) -> ok, error
+// defaults() -> "key = value" lines of the default settings
+int l_defaults(lua_State* L) {
+    lua_pushstring(L, bootleg::to_text(bootleg::to_list(bootleg::Settings{})).c_str());
+    return 1;
+}
+
+// start(data_dir, settings) -> ok, error. `settings` is "key = value" lines.
 int l_start(lua_State* L) {
-    g_host.config_dir_ = luaL_checklstring(L, 1, nullptr);
+    {
+        std::lock_guard<std::mutex> lock(g_host.mu_);
+        g_host.data_dir_ = luaL_checklstring(L, 1, nullptr);
+        g_host.settings_text_ = luaL_checklstring(L, 2, nullptr);
+    }
     std::string error;
     const bool ok = g_device_vt || install(error);
     lua_pushboolean(L, ok);
@@ -205,6 +233,18 @@ int l_messages(lua_State* L) {
     return 1;
 }
 
+// saved_settings() -> "key = value" lines, or nil when no setting changed since the last call
+int l_saved_settings(lua_State* L) {
+    std::optional<std::string> saved;
+    {
+        std::lock_guard<std::mutex> lock(g_host.mu_);
+        saved.swap(g_host.saved_);
+    }
+    if (saved) lua_pushstring(L, saved->c_str());
+    else lua_pushnil(L);
+    return 1;
+}
+
 // stop(): before the addon unloads. The render thread tears the shared code down at its next Present (finishing a
 // run's video first), then the methods are put back.
 int l_stop(lua_State* L) {
@@ -218,8 +258,15 @@ int l_stop(lua_State* L) {
 }
 
 const luaL_Reg kFunctions[] = {
-    {"version", l_version},   {"start", l_start}, {"command", l_command}, {"packet", l_packet},
-    {"messages", l_messages}, {"stop", l_stop},   {nullptr, nullptr},
+    {"version", l_version},
+    {"defaults", l_defaults},
+    {"start", l_start},
+    {"command", l_command},
+    {"packet", l_packet},
+    {"messages", l_messages},
+    {"saved_settings", l_saved_settings},
+    {"stop", l_stop},
+    {nullptr, nullptr},
 };
 
 } // namespace

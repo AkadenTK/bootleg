@@ -31,6 +31,7 @@ public:
         std::string ffmpeg;
         std::string buffer_dir;
         bool lossless = false; // FFV1; otherwise near-lossless H.264
+        int qp = 6;            // H.264 quantizer for near-lossless
         int width = 0, height = 0;
     };
 

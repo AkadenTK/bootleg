@@ -2,8 +2,8 @@
 // top-left corner, text 14 px high at 1080 lines and scaled with the frame height. GDI renders the text into
 // a bitmap, which is drawn as a textured quad last, after the game's own drawing.
 #pragma once
-#include <d3d8.h>
 #include <windows.h>
+#include <d3d8.h>
 
 #include <string>
 

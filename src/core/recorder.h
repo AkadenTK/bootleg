@@ -32,7 +32,7 @@ struct RunSummary {
 };
 
 // Where a run's files go. The host creates the directory, writes the lines, and on finish writes run.json
-// and the video.
+// and the video. With the `timeline` setting off, no lines come.
 class RunSink {
 public:
     virtual ~RunSink() = default;

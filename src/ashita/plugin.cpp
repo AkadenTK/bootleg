@@ -2,6 +2,7 @@
 #include "Ashita.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "bootleg_version.h"
@@ -39,6 +40,7 @@ public:
     void Release() override {
         if (auto* kb = core_->GetInputManager()->GetKeyboard()) kb->RemoveCallback("bootleg");
         bootleg_.reset();
+        core_->GetConfigurationManager()->Delete(kConfigAlias);
         g_plugin = nullptr;
     }
 
@@ -94,11 +96,34 @@ private:
         core_->GetChatManager()->Write(1, false, ("[bootleg] " + line).c_str());
     }
     void log(const std::string& line) override { log_->Log(uint32_t(Ashita::LogLevel::Info), "bootleg", line.c_str()); }
-    std::string config_dir() override {
+    std::string data_dir() override {
         std::string base = core_->GetInstallPath();
         if (!base.empty() && base.back() != '\\') base += '\\';
         return base + "config\\bootleg";
     }
+
+    // Settings live in config\bootleg\bootleg.ini, section [settings], read and written through Ashita's
+    // configuration manager like Ashita's own plugins do.
+    std::optional<bootleg::SettingList> load_settings() override {
+        IConfigurationManager* config = core_->GetConfigurationManager();
+        if (!config->Load(kConfigAlias, kConfigFile)) return std::nullopt;
+        bootleg::SettingList list;
+        for (const std::string& key : bootleg::saved_keys())
+            if (const char* value = config->GetString(kConfigAlias, kConfigSection, key.c_str()))
+                list.emplace_back(key, value);
+        return list;
+    }
+
+    void save_settings(const bootleg::SettingList& list) override {
+        IConfigurationManager* config = core_->GetConfigurationManager();
+        for (const auto& [key, value] : list)
+            config->SetValue(kConfigAlias, kConfigSection, key.c_str(), value.c_str());
+        if (!config->Save(kConfigAlias, kConfigFile)) print("can't save the settings to config\\bootleg\\bootleg.ini");
+    }
+
+    static constexpr const char* kConfigAlias = "bootleg";
+    static constexpr const char* kConfigFile = "\\bootleg\\bootleg.ini"; // under Ashita's config directory
+    static constexpr const char* kConfigSection = "settings";
 
     IAshitaCore* core_ = nullptr;
     ILogManager* log_ = nullptr;

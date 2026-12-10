@@ -6,5 +6,6 @@ EXPORTS
     lua_toboolean
     lua_pushstring
     lua_pushboolean
+    lua_pushnil
     lua_createtable
     lua_rawseti

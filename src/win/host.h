@@ -1,8 +1,8 @@
 // Everything both hosts share on the Windows side: commands, settings file, the per-frame pipeline
 // (observe, decide, stamp, capture), run files and video export. An adapter forwards its host's callbacks here.
 #pragma once
-#include <d3d8.h>
 #include <windows.h>
+#include <d3d8.h>
 
 #include <cstdint>
 #include <deque>
@@ -28,7 +28,12 @@ public:
     virtual ~HostApi() = default;
     virtual void print(const std::string& line) = 0; // to the player's chat log
     virtual void log(const std::string& line) = 0;   // to the host's log file
-    virtual std::string config_dir() = 0;            // where bootleg.txt lives
+    // bootleg's own directory: default runs directory, `measure` and `debug trace` files.
+    virtual std::string data_dir() = 0;
+    // The settings, stored the host's usual way (Ashita: an INI file; Windower: the config library's XML).
+    // nullopt when nothing is saved yet.
+    virtual std::optional<SettingList> load_settings() = 0;
+    virtual void save_settings(const SettingList& settings) = 0;
 };
 
 class Bootleg : private RunSink {
@@ -58,6 +63,9 @@ private:
     void status();
     void load_settings();
     void save_settings();
+    std::string runs_dir() const;
+    // The settings a run uses: the recording ones as they were at arming, the advance ones as they are now.
+    Settings run_settings() const;
     void measure_tick(int64_t now);
     bool camera_moved();
 
@@ -72,6 +80,7 @@ private:
     IDirect3DDevice8* device_;
     std::string impl_;
     Session session_;
+    Settings armed_settings_; // as they were at arming
     Game game_;
     Capture capture_;
     StampRenderer stamp_;

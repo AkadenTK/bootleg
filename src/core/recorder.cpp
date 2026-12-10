@@ -69,7 +69,7 @@ void Recorder::start_run(const FrameRecord& begin, const std::string& local_time
     run_.emplace();
     run_->name = local_time + "_" + std::to_string(*begin.obs.event_begin);
     sink_.run_started(run_->name);
-    sink_.timeline_line(timeline_header(impl_, width_, height_));
+    if (settings_.timeline) sink_.timeline_line(timeline_header(impl_, width_, height_));
 
     // preroll_ already ends with `begin` and holds exactly the frames within `pre` seconds of it.
     run_->first_frame = preroll_.front().frame;
@@ -81,7 +81,7 @@ void Recorder::start_run(const FrameRecord& begin, const std::string& local_time
 
 void Recorder::write(const FrameRecord& rec) {
     RunSummary& run = *run_;
-    sink_.timeline_line(timeline_row(rec, run_start_us_));
+    if (settings_.timeline) sink_.timeline_line(timeline_row(rec, run_start_us_));
     run.present_us.push_back(rec.present_us - run_start_us_);
     run.last_frame = rec.frame;
     if (rec.obs.step > 2) run.late_frames.push_back(rec.frame);

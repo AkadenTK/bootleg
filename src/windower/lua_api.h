@@ -19,6 +19,7 @@ __declspec(dllimport) lua_Integer luaL_checkinteger(lua_State* L, int index);
 __declspec(dllimport) int lua_toboolean(lua_State* L, int index);
 __declspec(dllimport) void lua_pushstring(lua_State* L, const char* s);
 __declspec(dllimport) void lua_pushboolean(lua_State* L, int b);
+__declspec(dllimport) void lua_pushnil(lua_State* L);
 __declspec(dllimport) void lua_createtable(lua_State* L, int narr, int nrec);
 __declspec(dllimport) void lua_rawseti(lua_State* L, int index, int n);
 }
