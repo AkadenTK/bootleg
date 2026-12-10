@@ -23,14 +23,16 @@ build_win() {
   echo "built bootleg $version: $root/build/win/bootleg.dll, $root/build/win/bootleg_native.dll"
 }
 
-# Stages one package directory and zips it as dist/<name>.zip. The zip's layout mirrors the client's install
-# directory, so it unpacks straight into Ashita's or Windower's folder.
+# Stages one package directory and zips it as dist/<name>.zip: README, LICENSE and CHANGELOG go to <docs dir>, then
+# each (source, destination) pair. The zip's layout mirrors the client's install directory, so it unpacks straight
+# into Ashita's or Windower's folder.
+#   package <name> <docs dir> [<source> <destination>]...
 package() {
-  local name="$1" stage="$root/build/package/$1"
-  shift
+  local name="$1" stage="$root/build/package/$1" docs="$2"
+  shift 2
   rm -rf "${stage:?}"
-  mkdir -p "$stage"
-  cp "$root/README.md" "$root/LICENSE" "$root/CHANGELOG.md" "$stage/"
+  mkdir -p "$stage/$docs"
+  cp "$root/README.md" "$root/LICENSE" "$root/CHANGELOG.md" "$stage/$docs/"
   while (($#)); do
     mkdir -p "$stage/$(dirname "$2")"
     cp "$1" "$stage/$2"
@@ -54,8 +56,8 @@ case "${1:-}" in
     ;;
   package)
     build_win
-    package "bootleg-ashita-$version" "$root/build/win/bootleg.dll" plugins/bootleg.dll
-    package "bootleg-windower-$version" \
+    package "bootleg-ashita-$version" docs/bootleg "$root/build/win/bootleg.dll" plugins/bootleg.dll
+    package "bootleg-windower-$version" addons/bootleg \
       "$root/src/windower/addon/bootleg.lua" addons/bootleg/bootleg.lua \
       "$root/build/win/bootleg_native.dll" addons/bootleg/bootleg_native.dll
     ;;

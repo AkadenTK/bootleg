@@ -14,6 +14,10 @@ which section it concerns. Items the spec has since settled are removed.
    `none` after it, and tells it from a prompt by the message's own text (a timed close and no prompt code), not by
    how long it stays.
 
+4. **Recording without the timeline** ("Recording", Output). bootleg's `timeline off` setting writes a run without
+   `timeline.jsonl`, for people who want only the video and audio. Such a run is not complete under this spec;
+   `run.json` says so with `"timeline": false` in its `settings`, and every other `run.json` field is still filled in.
+
 ## Questions and proposed changes
 
 1. **Fade direction while the screen is already black.** A script can start a fade-out on an already black screen (B,

@@ -18,7 +18,8 @@ follow events instead of reading the wrong memory.
   `game.cpp` builds each frame's observation; `actors.cpp` follows event actors; `client.cpp` finds addresses and
   hooks the event VM; `capture.cpp` reads frames back; `stamp_draw.cpp` draws the stamp; `encoder.cpp` runs ffmpeg.
 - `src/ashita/plugin.cpp`: the Ashita v4 adapter. It forwards Present, BeginScene, packets, commands and the keyboard
-  state callback.
+  state callback, and stores the settings in `config\bootleg\bootleg.ini` through Ashita's configuration manager.
+- `src/windower/`: the Windower 4 adapter (below).
 
 ## Reading memory safely
 
@@ -279,7 +280,9 @@ Windower 4's plugin SDK isn't public. Its LuaCore plugin embeds Lua 5.1 and expo
 (`src/windower/addon/bootleg.lua`) loads `bootleg_native.dll` as a Lua C module (`require`), which imports the few
 Lua functions it needs from `LuaCore.dll` (`src/windower/luacore.def`, `lua_api.h`). The addon forwards commands,
 incoming and outgoing chunks, and pulls chat lines each frame; Lua runs on its own thread, so commands are queued and
-run on the render thread at the next Present.
+run on the render thread at the next Present. Settings stay on the Lua side, in `data\settings.xml` through
+Windower's `config` library: the addon passes them to `start()` as `key = value` lines, and pulls changed ones back
+each frame (`saved_settings()`) to save them.
 
 Windower gives addons no Direct3D or input hooks, so the module installs its own. The device: the client keeps its
 Direct3D wrapper in a global, found through the stub that jumps to the client's present function (signature

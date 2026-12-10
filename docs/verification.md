@@ -1,6 +1,9 @@
 # Verification
 
-What was checked, how, and with what result, as the spec's "Verification" section asks. Everything here was run on
+What was checked, how, and with what result, as the spec's "Verification" section asks. 0.1.0 below is the internal
+version number used before the first release. 0.8.0 adds options (`qp`, `audio`, `timeline`) and stores settings
+through each client's own mechanism; at the default settings it records the same way, but 0.8.0 itself has not been
+run in game yet. Everything here was run on
 bootleg-ashita 0.1.0 with the retail client under Wine, 1920x1080, near-lossless video unless
 noted. Runs were checked with `tools/check_run.py`, which validates a run directory against the spec and its video.
 

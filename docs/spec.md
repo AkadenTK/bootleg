@@ -64,6 +64,10 @@ The client targets a 2/60 s (33.3 ms) frame and overshoots it by up to about 1 m
 machine achieves 34.0 ms (29.4 fps). When a frame takes longer, it still holds one update; the delay shows up in the
 present times and in later clock steps, not as a skipped frame. Everything the event drives (script, routines, clips, camera, fades, effects) runs on that same clock.
 
+The rate is fixed, not a setting, because the rest of this spec counts in 30 fps frames: the header's `fps`, the
+`hold` and `hold N` modes, the 900-frame forced press, the 60-frame retry, and late frames (a step above 2). A 60 fps
+recording would need those counted in game ticks or scaled by the rate, and a spec version that allows it.
+
 ## Recording
 
 **Arming.** While armed, the client captures every frame into a rolling buffer that holds at least `pre` seconds,
