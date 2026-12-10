@@ -182,8 +182,11 @@ void Bootleg::command(const std::string& line) {
     } else if (auto* set = std::get_if<cmd::Set>(&c)) {
         Settings next = session_.settings();
         if (!apply_setting(next, set->key, set->value, error)) return host_.print(error);
-        if (set->key == "ffmpeg" && GetFileAttributesW(widen(next.ffmpeg).c_str()) == INVALID_FILE_ATTRIBUTES)
-            return host_.print("no file at " + next.ffmpeg + "; give the full path to ffmpeg.exe");
+        if (set->key == "ffmpeg") {
+            const DWORD attributes = GetFileAttributesW(widen(next.ffmpeg).c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+                return host_.print("no file at " + next.ffmpeg + "; give the full path to ffmpeg.exe");
+        }
         session_.settings() = next;
         std::string note;
         if (set->key == "choices") {
