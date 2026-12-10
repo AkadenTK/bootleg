@@ -42,7 +42,8 @@ std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::stri
     }
     j.end_array();
     const Settings& st = m.settings;
-    j.key("settings").begin_object()
+    j.key("settings")
+        .begin_object()
         .field("mode", mode_text(st))
         .field("hold", st.hold)
         .field("stamp", st.stamp)
@@ -107,7 +108,8 @@ void Bootleg::load_settings() {
 
 void Bootleg::save_settings() {
     make_dirs(host_.config_dir());
-    std::ofstream out(std::filesystem::path(widen(host_.config_dir() + "\\bootleg.txt")), std::ios::binary | std::ios::trunc);
+    std::ofstream out(std::filesystem::path(widen(host_.config_dir() + "\\bootleg.txt")),
+                      std::ios::binary | std::ios::trunc);
     out << serialize(session_.settings());
 }
 
@@ -137,15 +139,16 @@ void Bootleg::command(const std::string& line) {
         D3DMATRIX v{};
         device_->GetTransform(D3DTS_VIEW, &v);
         char buf[160];
-        std::snprintf(buf, sizeof buf, "view %.3f %.3f %.3f | %.3f %.3f %.3f | %.2f %.2f %.2f", v._11, v._12, v._13, v._21,
-                      v._22, v._23, v._41, v._42, v._43);
+        std::snprintf(buf, sizeof buf, "view %.3f %.3f %.3f | %.3f %.3f %.3f | %.2f %.2f %.2f", v._11, v._12, v._13,
+                      v._21, v._22, v._23, v._41, v._42, v._43);
         host_.print(buf);
         auto cursor = game_.choice_cursor();
         std::lock_guard<std::mutex> lock(input_mu_);
         host_.print("input: choice row " + (choice_row_ ? std::to_string(*choice_row_) : "-") + ", cursor " +
-                    (cursor ? std::to_string(cursor->first) + "/" + std::to_string(cursor->second) : "-") +
-                    ", key " + (key_next_ ? std::to_string(*key_next_) : "-") + ", answers " +
-                    std::to_string(session_.advance().answers().size()) + (session_.advance().waiting() ? ", waiting" : ""));
+                    (cursor ? std::to_string(cursor->first) + "/" + std::to_string(cursor->second) : "-") + ", key " +
+                    (key_next_ ? std::to_string(*key_next_) : "-") + ", answers " +
+                    std::to_string(session_.advance().answers().size()) +
+                    (session_.advance().waiting() ? ", waiting" : ""));
         return;
     }
 
@@ -161,7 +164,8 @@ void Bootleg::command(const std::string& line) {
     else if (std::holds_alternative<cmd::Help>(c)) host_.print(help_text());
     else if (auto* ch = std::get_if<cmd::Choose>(&c)) {
         session_.advance().choose(ch->value);
-        host_.print("choose " + std::to_string(ch->value) + (session_.advance().waiting() ? "" : " (queued as the next answer)"));
+        host_.print("choose " + std::to_string(ch->value) +
+                    (session_.advance().waiting() ? "" : " (queued as the next answer)"));
     } else if (auto* set = std::get_if<cmd::Set>(&c)) {
         if (!apply_setting(session_.settings(), set->key, set->value, error)) {
             host_.print(error);
@@ -176,8 +180,8 @@ void Bootleg::command(const std::string& line) {
 void Bootleg::status() {
     const Settings& s = session_.settings();
     std::ostringstream os;
-    os << (session_.armed() ? "armed" : "disarmed") << ", mode " << mode_text(s) << ", hold " << s.hold
-       << ", stamp " << (s.stamp ? "on" : "off");
+    os << (session_.armed() ? "armed" : "disarmed") << ", mode " << mode_text(s) << ", hold " << s.hold << ", stamp "
+       << (s.stamp ? "on" : "off");
     if (session_.armed()) {
         os << ", frame " << session_.frames() << ", " << (session_.recorder().in_run() ? "run in progress" : "no run");
         if (session_.recorder().in_run()) os << " (" << session_.recorder().run_frames() << " frames)";
@@ -192,7 +196,7 @@ void Bootleg::status() {
             << " stalls (" << es.stall_us / 1000 << " ms)" << (es.failed ? ", FAILED" : "") << "; readback avg "
             << (cs.frames ? cs.total_us / cs.frames : 0) << " us (copy " << (cs.frames ? cs.copy_us / cs.frames : 0)
             << ", download " << (cs.frames ? cs.download_us / cs.frames : 0) << ", to encoder "
-             << (cs.frames ? cs.submit_us / cs.frames : 0) << " incl. lock " << (cs.frames ? cs.lock_us / cs.frames : 0)
+            << (cs.frames ? cs.submit_us / cs.frames : 0) << " incl. lock " << (cs.frames ? cs.lock_us / cs.frames : 0)
             << "), max " << cs.max_us << " us";
         host_.print(os2.str());
     }
@@ -401,7 +405,8 @@ void Bootleg::run_finished(const RunSummary& summary) {
         const auto& p = summary.present_us;
         cut.duration_us = p.back() + (p.size() > 1 ? p.back() - p[p.size() - 2] : 33333);
     }
-    host_.print("run " + summary.name + " ended: " + std::to_string(summary.present_us.size()) + " frames; writing video");
+    host_.print("run " + summary.name + " ended: " + std::to_string(summary.present_us.size()) +
+                " frames; writing video");
 
     ExportJob job;
     job.video_path = dir + "\\video.mkv";
@@ -413,7 +418,7 @@ void Bootleg::run_finished(const RunSummary& summary) {
             if (write_audio(cut.ffmpeg, cut.raw, cut.format, cut.blocks, cut.start_us, cut.duration_us,
                             dir + "\\audio.flac", audio_error)) {
                 meta.audio = "game output, " + std::to_string(cut.format.rate) + " Hz, " +
-                             std::to_string(cut.format.channels) + " channels";
+                    std::to_string(cut.format.channels) + " channels";
                 meta.audio_file = "audio.flac";
             } else {
                 meta.audio = "none (" + audio_error + ")";

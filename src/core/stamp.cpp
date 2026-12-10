@@ -10,7 +10,8 @@ std::string stamp_text(const FrameRecord& rec) {
     std::snprintf(buf, sizeof buf, "F%06lld", static_cast<long long>(rec.frame));
     std::string out = buf;
     if (rec.obs.event) {
-        std::snprintf(buf, sizeof buf, " E%04u c%05lld", rec.obs.event->id, static_cast<long long>(rec.obs.event->clock));
+        std::snprintf(buf, sizeof buf, " E%04u c%05lld", rec.obs.event->id,
+                      static_cast<long long>(rec.obs.event->clock));
         out += buf;
     } else {
         out += " E---- c----";

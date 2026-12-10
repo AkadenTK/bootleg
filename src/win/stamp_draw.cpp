@@ -143,8 +143,7 @@ void StampRenderer::draw(const std::string& text) {
     // Pixel centres sit at .5 in Direct3D 8: shift by half a pixel so texels map 1:1.
     const float x0 = kMargin - 0.5f, y0 = kMargin - 0.5f, x1 = x0 + w, y1 = y0 + h;
     const float u1 = float(w) / tex_w_, v1 = float(h) / tex_h_;
-    const Vertex quad[4] = {
-        {x0, y0, 0, 1, 0, 0}, {x1, y0, 0, 1, u1, 0}, {x0, y1, 0, 1, 0, v1}, {x1, y1, 0, 1, u1, v1}};
+    const Vertex quad[4] = {{x0, y0, 0, 1, 0, 0}, {x1, y0, 0, 1, u1, 0}, {x0, y1, 0, 1, 0, v1}, {x1, y1, 0, 1, u1, v1}};
     if (SUCCEEDED(device_->BeginScene())) {
         device_->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex));
         device_->EndScene();

@@ -1,8 +1,8 @@
 // Everything both hosts share on the Windows side: commands, settings file, the per-frame pipeline
 // (observe, decide, stamp, capture), run files and video export. An adapter forwards its host's callbacks here.
 #pragma once
-#include <windows.h>
 #include <d3d8.h>
+#include <windows.h>
 
 #include <cstdint>
 #include <deque>

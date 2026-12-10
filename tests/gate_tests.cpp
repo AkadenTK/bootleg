@@ -57,21 +57,30 @@ TEST(gate_motion_40) {
 
 TEST(gate_loop_30) {
     Sim s;
-    s.run(0, 100, [&](int64_t f, Observation& o) { prompt(s, f, o); looping(o, f, 0, 30); });
+    s.run(0, 100, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        looping(o, f, 0, 30);
+    });
     CHECK_EQ(s.first_open(), 60);
     CHECK_EQ(s.first_press(), 75);
 }
 
 TEST(gate_loop_42) {
     Sim s;
-    s.run(0, 100, [&](int64_t f, Observation& o) { prompt(s, f, o); looping(o, f, 0, 42); });
+    s.run(0, 100, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        looping(o, f, 0, 42);
+    });
     CHECK_EQ(s.first_open(), 63);
     CHECK_EQ(s.first_press(), 78);
 }
 
 TEST(gate_loop_180) {
     Sim s;
-    s.run(0, 120, [&](int64_t f, Observation& o) { prompt(s, f, o); looping(o, f, 0, 180); });
+    s.run(0, 120, [&](int64_t f, Observation& o) {
+        prompt(s, f, o);
+        looping(o, f, 0, 180);
+    });
     CHECK_EQ(s.first_open(), 90);
     CHECK_EQ(s.first_press(), 105);
 }

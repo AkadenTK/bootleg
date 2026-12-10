@@ -23,7 +23,10 @@ public:
     Json& value(bool b);
     Json& null();
 
-    template <class T> Json& field(std::string_view k, const T& v) { return key(k).value(v); }
+    template <class T>
+    Json& field(std::string_view k, const T& v) {
+        return key(k).value(v);
+    }
 
     const std::string& str() const { return out_; }
     std::string take() { return std::move(out_); }

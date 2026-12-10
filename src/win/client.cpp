@@ -12,7 +12,10 @@ struct Signature {
     std::vector<int> bytes;
     explicit Signature(const char* text) {
         for (const char* p = text; *p;) {
-            if (*p == ' ') { ++p; continue; }
+            if (*p == ' ') {
+                ++p;
+                continue;
+            }
             if (p[0] == '?') bytes.push_back(-1);
             else bytes.push_back(int(strtoul(std::string(p, 2).c_str(), nullptr, 16)));
             p += 2;
@@ -60,7 +63,8 @@ bool read_bytes(uintptr_t address, void* out, size_t size) {
     // hit freed memory go through ReadProcessMemory, which fails instead of faulting.
     if (address < 0x10000) return false;
     SIZE_T got = 0;
-    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), out, size, &got) && got == size;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), out, size, &got) &&
+        got == size;
 }
 
 bool find(Addresses& a, std::string& missing) {
@@ -84,16 +88,19 @@ bool find(Addresses& a, std::string& missing) {
     if (uintptr_t p = one("timing", "8B 44 24 04 8B 0D ?? ?? ?? ?? 81 EC 00 01 00 00 3B C1 74 21 8B 0D"))
         a.timing = u32_at(p + 0x16);
     // The event start packet handler stores the event's zone, id and owner.
-    if (uintptr_t p = one("event globals", "66 8B 46 0A 83 C4 14 66 A3 ?? ?? ?? ?? 66 8B 4E 0C 66 89 0D ?? ?? ?? ?? "
-                                           "8B 56 04 89 15 ?? ?? ?? ?? 66 8B 46 08 66 A3")) {
+    if (uintptr_t p = one("event globals",
+                          "66 8B 46 0A 83 C4 14 66 A3 ?? ?? ?? ?? 66 8B 4E 0C 66 89 0D ?? ?? ?? ?? "
+                          "8B 56 04 89 15 ?? ?? ?? ?? 66 8B 46 08 66 A3")) {
         a.event_zone = u32_at(p + 0x09);
         a.event_id = u32_at(p + 0x14);
         a.event_actor = u32_at(p + 0x1D);
     }
-    if (uintptr_t p = one("event active", "8B 74 24 14 C6 05 ?? ?? ?? ?? 01 83 C4 04")) a.event_active = u32_at(p + 0x06);
+    if (uintptr_t p = one("event active", "8B 74 24 14 C6 05 ?? ?? ?? ?? 01 83 C4 04"))
+        a.event_active = u32_at(p + 0x06);
     // The wait-for-message opcode: reads the message state, and on a cancel sets the cancel flags.
-    if (uintptr_t p = one("message state", "0F BE 05 ?? ?? ?? ?? 56 83 E8 00 8B F1 74 ?? 48 74 ?? 48 0F 85 ?? ?? ?? ?? "
-                                           "B0 01 A2 ?? ?? ?? ?? A2 ?? ?? ?? ?? A2 ?? ?? ?? ??")) {
+    if (uintptr_t p = one("message state",
+                          "0F BE 05 ?? ?? ?? ?? 56 83 E8 00 8B F1 74 ?? 48 74 ?? 48 0F 85 ?? ?? ?? ?? "
+                          "B0 01 A2 ?? ?? ?? ?? A2 ?? ?? ?? ?? A2 ?? ?? ?? ??")) {
         a.mess_open = u32_at(p + 0x03);
         a.event_cancel = u32_at(p + 0x26);
     }
@@ -102,29 +109,34 @@ bool find(Addresses& a, std::string& missing) {
         a.query_open = u32_at(p + 0x01);
         a.query_window = u32_at(p + 0x14);
     }
-    if (uintptr_t p = one("actor table", "25 FF FF 00 00 8B 04 85 ?? ?? ?? ?? 85 C0 74", false)) a.actors = u32_at(p + 0x08);
+    if (uintptr_t p = one("actor table", "25 FF FF 00 00 8B 04 85 ?? ?? ?? ?? 85 C0 74", false))
+        a.actors = u32_at(p + 0x08);
     if (uintptr_t p = one("zone", "8B 0D ?? ?? ?? ?? 85 C9 75 03 32 C0 C3 33 C0 66 8B 81 ?? ?? ?? ??")) {
         a.zone_obj = u32_at(p + 0x02);
         a.zone_offset = u32_at(p + 0x12);
     }
     a.dispatch = one("opcode dispatcher", "0F BF 44 24 04 3D DA 00 00 00 0F 87");
     // The client's present function, and the stub that loads its Direct3D wrapper and jumps to it.
-    if (uintptr_t present = one("present", "56 57 8B F9 BE 64 00 00 00 8B 47 08 6A 00 6A 00 6A 00 8B 08 6A 00 50 4E FF 51 3C")) {
+    if (uintptr_t present =
+            one("present", "56 57 8B F9 BE 64 00 00 00 8B 47 08 6A 00 6A 00 6A 00 8B 08 6A 00 50 4E FF 51 3C")) {
         for (uintptr_t stub : scan(code, size, "8B 0D ?? ?? ?? ?? E9"))
             if (stub + 11 + int32_t(u32_at(stub + 7)) == present) a.dx = u32_at(stub + 2);
         if (!a.dx) missing += std::string(missing.empty() ? "" : ", ") + "Direct3D wrapper";
     }
     // The open-choice opcode copies the choice's text from its buffer.
-    if (uintptr_t p = one("choice text", "6A 05 8B CD 89 44 24 28 BE ?? ?? ?? ?? 8D 7C 24 2C")) a.query_text = u32_at(p + 0x09);
+    if (uintptr_t p = one("choice text", "6A 05 8B CD 89 44 24 28 BE ?? ?? ?? ?? 8D 7C 24 2C"))
+        a.query_text = u32_at(p + 0x09);
     // The message opcodes look their text up through a table of message files; entry 1, the one they use, loads the
     // pointer to the event message file: `mov eax, [esp+4]; mov ecx, [file]`.
     // Optional: without it every shown message counts as waiting for the player, as before timed text was told apart.
-    const std::vector<uintptr_t> lookups = scan(code, size, "8B 4C 24 04 8B 04 8D ?? ?? ?? ?? 85 C0 74 10 83 F9 0B 7D 0B "
-                                                            "8B 4C 24 08 51 FF D0 83 C4 04 C3");
+    const std::vector<uintptr_t> lookups = scan(code, size,
+                                                "8B 4C 24 04 8B 04 8D ?? ?? ?? ?? 85 C0 74 10 83 F9 0B 7D 0B "
+                                                "8B 4C 24 08 51 FF D0 83 C4 04 C3");
     if (lookups.size() == 1) {
         const uintptr_t lookup = read<uint32_t>(u32_at(lookups[0] + 0x07) + 4);
         static const uint8_t kLoad[] = {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x0D};
-        if (lookup >= code && lookup + 10 <= code + size && std::memcmp(reinterpret_cast<const void*>(lookup), kLoad, 6) == 0)
+        if (lookup >= code && lookup + 10 <= code + size &&
+            std::memcmp(reinterpret_cast<const void*>(lookup), kLoad, 6) == 0)
             a.event_messages = u32_at(lookup + 6);
     }
     // The wait-for-action opcode reads its operands through the 4-byte operand reader: follow that call.
@@ -152,9 +164,11 @@ std::vector<OpcodeRecord> g_records; // touched only on the game thread
 // Where each opcode that prints a message or opens a choice keeps the message number.
 int message_operand(uint16_t opcode) {
     switch (opcode) {
-    case 0x1D: case 0x48: return 1;
+    case 0x1D:
+    case 0x48: return 1;
     case 0x24: return 1; // the choice: its own message (title and rows)
-    case 0x2B: case 0x49: return 5;
+    case 0x2B:
+    case 0x49: return 5;
     case 0xB0: return 10;
     default: return 0;
     }
@@ -163,9 +177,11 @@ int message_operand(uint16_t opcode) {
 // Where opcodes that start a routine keep its 4cc.
 int name_operand(uint16_t opcode) {
     switch (opcode) {
-    case 0x2C: case 0x2D: return 9;  // start an action on an entity, or on the zone
-    case 0x45: return 11;            // load and start a scheduler on two entities
-    case 0x5B: case 0x66: return 11; // load an action's motions, then start it
+    case 0x2C:
+    case 0x2D: return 9; // start an action on an entity, or on the zone
+    case 0x45: return 11; // load and start a scheduler on two entities
+    case 0x5B:
+    case 0x66: return 11; // load an action's motions, then start it
     default: return 0;
     }
 }
@@ -176,7 +192,8 @@ extern "C" void __cdecl on_opcode(void* vm, uint32_t arg) {
     r.opcode = uint16_t(arg);
     r.owner = read<uint32_t>(r.vm + event_vm::kServerId);
     r.exec = read<uint16_t>(r.vm + event_vm::kExecPointer);
-    if (int ofs = message_operand(r.opcode); ofs && g_operand) r.message = int32_t(g_operand(vm, nullptr, uint32_t(ofs)) & 0xFFFF);
+    if (int ofs = message_operand(r.opcode); ofs && g_operand)
+        r.message = int32_t(g_operand(vm, nullptr, uint32_t(ofs)) & 0xFFFF);
     // Opcodes that start a routine keep its 4cc at a fixed operand.
     if (int ofs = name_operand(r.opcode); ofs && g_code) r.action = g_code(vm, nullptr, uint32_t(ofs));
     // The open-choice opcode's operand 5 is a mask of rows the script hides.
@@ -211,17 +228,27 @@ bool install_opcode_hook(const Addresses& a, std::string& error) {
     g_stub = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
     if (!g_stub) return error = "VirtualAlloc failed", false;
     uint8_t* s = g_stub;
-    *s++ = 0x60;                                     // pushad
-    *s++ = 0x9C;                                     // pushfd
-    *s++ = 0x8B; *s++ = 0x44; *s++ = 0x24; *s++ = 0x28; // mov eax, [esp+0x28]: the opcode argument
-    *s++ = 0x50;                                     // push eax
-    *s++ = 0x51;                                     // push ecx: the event VM block
-    *s++ = 0xE8; put_rel32(s, uintptr_t(&on_opcode)); s += 4;
-    *s++ = 0x83; *s++ = 0xC4; *s++ = 0x08;           // add esp, 8
-    *s++ = 0x9D;                                     // popfd
-    *s++ = 0x61;                                     // popad
-    std::memcpy(s, expected, 5); s += 5;             // the instruction the jump replaced
-    *s++ = 0xE9; put_rel32(s, a.dispatch + 5); s += 4;
+    *s++ = 0x60; // pushad
+    *s++ = 0x9C; // pushfd
+    *s++ = 0x8B;
+    *s++ = 0x44;
+    *s++ = 0x24;
+    *s++ = 0x28; // mov eax, [esp+0x28]: the opcode argument
+    *s++ = 0x50; // push eax
+    *s++ = 0x51; // push ecx: the event VM block
+    *s++ = 0xE8;
+    put_rel32(s, uintptr_t(&on_opcode));
+    s += 4;
+    *s++ = 0x83;
+    *s++ = 0xC4;
+    *s++ = 0x08; // add esp, 8
+    *s++ = 0x9D; // popfd
+    *s++ = 0x61; // popad
+    std::memcpy(s, expected, 5);
+    s += 5; // the instruction the jump replaced
+    *s++ = 0xE9;
+    put_rel32(s, a.dispatch + 5);
+    s += 4;
 
     g_dispatch = a.dispatch;
     g_operand = reinterpret_cast<OperandFn>(a.operand);

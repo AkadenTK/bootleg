@@ -34,9 +34,13 @@ struct Arm {};
 struct Disarm {};
 struct Status {};
 struct Help {};
-struct Choose { int value; };
+struct Choose {
+    int value;
+};
 // A setting change, applied with apply_setting().
-struct Set { std::string key, value; };
+struct Set {
+    std::string key, value;
+};
 } // namespace cmd
 
 using Command = std::variant<cmd::Arm, cmd::Disarm, cmd::Status, cmd::Help, cmd::Choose, cmd::Set>;

@@ -50,8 +50,8 @@ GateResult Gate::update(const Observation& obs) {
         const auto& [entity, kind, name] = key;
         bool settled;
         switch (item.kind) {
-        case Kind::Routine: settled = false; break;      // settled when it ends
-        case Kind::Clip: settled = item.settled; break;  // a clip that doesn't loop settles when it ends
+        case Kind::Routine: settled = false; break; // settled when it ends
+        case Kind::Clip: settled = item.settled; break; // a clip that doesn't loop settles when it ends
         case Kind::Effect: settled = !item.in_event || tick_ - item.start_tick >= kSettleTicks; break;
         }
         if (!settled) r.held_by.push_back(std::string(to_string(item.kind)) + " " + hex_id(entity) + " " + name);

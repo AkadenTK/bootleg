@@ -25,8 +25,9 @@ constexpr uint32_t kReplacement = 0xFFFD;
 
 // Windows-1252 0x80-0x9F (0 where it has no character).
 constexpr uint16_t kCp1252High[32] = {
-    0x20AC, 0,      0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0,      0x017D, 0,
-    0,      0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0,      0x017E, 0x0178,
+    0x20AC, 0,      0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+    0x2039, 0x0152, 0,      0x017D, 0,      0,      0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+    0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0,      0x017E, 0x0178,
 };
 
 // Row 0x85: trail bytes 0x40-0x5F are Windows-1252 0x80-0x9F, trail bytes 0x80-0xDE are U+00A1-U+00FF.
@@ -75,8 +76,8 @@ bool closes_by_itself(std::string_view message) {
     return timed;
 }
 
-bool event_message_span(const std::function<std::optional<uint32_t>(uint32_t at)>& word, int64_t number,
-                        uint32_t& from, uint32_t& to) {
+bool event_message_span(const std::function<std::optional<uint32_t>(uint32_t at)>& word, int64_t number, uint32_t& from,
+                        uint32_t& to) {
     // The length word may carry the 0x10000000 flag the files on disk have.
     std::optional<uint32_t> size = word(0);
     const std::optional<uint32_t> first = word(4);

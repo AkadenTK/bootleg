@@ -50,7 +50,7 @@ std::vector<uintptr_t> Game::event_actors(uint32_t owner) const {
         const bool scripted = read<uintptr_t>(e + client::entity::kEvent) != 0;
         const bool is_owner = read<uint32_t>(e + client::entity::kServerId) == owner;
         const bool is_player = (read<uint32_t>(e + client::entity::kSpawnFlags) & client::entity::kLocalPlayer) ==
-                               client::entity::kLocalPlayer;
+            client::entity::kLocalPlayer;
         if (scripted || is_owner || is_player) out.push_back(e);
     }
     return out;
@@ -133,8 +133,8 @@ Observation Game::observe() {
         if (read<uint8_t>(a_.query_open)) {
             obs.dialog.state = DialogState::Choice;
             obs.dialog.options = choice_options();
-        }
-        else if (mess == 1) obs.dialog.state = closes_by_itself(message_) ? DialogState::Showing : DialogState::Prompt;
+        } else if (mess == 1)
+            obs.dialog.state = closes_by_itself(message_) ? DialogState::Showing : DialogState::Prompt;
         obs.dialog.message = message_;
     }
 
@@ -182,8 +182,9 @@ std::vector<std::string> Game::choice_options() const {
     for (++p; *p && index < 32; ++p) {
         const unsigned char c = static_cast<unsigned char>(*p);
         if (c == 0x07) flush();
-        else if (c == 0x7F) { if (p[1]) ++p; }
-        else row += char(c); // a two-byte character's second byte is never 0x07 or 0x7F
+        else if (c == 0x7F) {
+            if (p[1]) ++p;
+        } else row += char(c); // a two-byte character's second byte is never 0x07 or 0x7F
     }
     if (!row.empty()) flush();
     return rows;
@@ -193,7 +194,8 @@ std::optional<std::pair<int, int>> Game::choice_cursor() const {
     if (!ready_ || !read<uint8_t>(a_.query_open)) return std::nullopt;
     const uintptr_t w = read<uintptr_t>(a_.query_window);
     if (!w) return std::nullopt;
-    return std::make_pair(int(read<uint32_t>(w + client::choice::kCursor)), int(read<uint32_t>(w + client::choice::kRows)));
+    return std::make_pair(int(read<uint32_t>(w + client::choice::kCursor)),
+                          int(read<uint32_t>(w + client::choice::kRows)));
 }
 
 bool Game::set_30fps(bool on) {
@@ -283,7 +285,8 @@ void Game::trace_frame(const Observation& obs, const std::vector<client::OpcodeR
         j.key("slots").begin_array();
         for (uint32_t base : {client::model::kMainSlots, client::model::kSubSlots}) {
             for (uint32_t k = 0; k < 3 && model; ++k) {
-                uintptr_t q = read<uintptr_t>(model + base + k * client::model::kSlotStride + client::model::kSlotQueue);
+                uintptr_t q =
+                    read<uintptr_t>(model + base + k * client::model::kSlotStride + client::model::kSlotQueue);
                 j.begin_array();
                 for (int depth = 0; q && depth < 3; ++depth) {
                     uint8_t raw[0x60] = {};

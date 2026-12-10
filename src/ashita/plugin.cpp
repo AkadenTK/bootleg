@@ -22,7 +22,8 @@ public:
     double GetVersion() const override { return 0.1; }
     int32_t GetPriority() const override { return 0; }
     uint32_t GetFlags() const override {
-        return uint32_t(Ashita::PluginFlags::UseCommands | Ashita::PluginFlags::UsePackets | Ashita::PluginFlags::UseDirect3D);
+        return uint32_t(Ashita::PluginFlags::UseCommands | Ashita::PluginFlags::UsePackets |
+                        Ashita::PluginFlags::UseDirect3D);
     }
 
     bool Initialize(IAshitaCore* core, ILogManager* log, uint32_t id) override {
@@ -81,7 +82,8 @@ public:
 private:
     static HRESULT __stdcall on_device_state(LPDIRECTINPUTDEVICE8A device, DWORD size, LPVOID data) {
         (void)device;
-        if (g_plugin && g_plugin->bootleg_ && data) g_plugin->bootleg_->keyboard_state(static_cast<uint8_t*>(data), size);
+        if (g_plugin && g_plugin->bootleg_ && data)
+            g_plugin->bootleg_->keyboard_state(static_cast<uint8_t*>(data), size);
         return DI_OK;
     }
 

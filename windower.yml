@@ -1,0 +1,8 @@
+# Globals Windower 4 gives an addon, for selene (tools/lint.sh).
+base: lua51
+name: windower
+globals:
+  _addon:
+    property: new-fields
+  windower:
+    any: true

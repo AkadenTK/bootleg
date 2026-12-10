@@ -48,7 +48,8 @@ std::string local_stamp() {
     SYSTEMTIME t;
     GetLocalTime(&t);
     char buf[32];
-    std::snprintf(buf, sizeof buf, "%04u%02u%02u_%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    std::snprintf(buf, sizeof buf, "%04u%02u%02u_%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+                  t.wSecond);
     return buf;
 }
 

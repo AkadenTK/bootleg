@@ -6,6 +6,7 @@
 # (XWIN_DIR), and Ashita v4's plugin SDK (ASHITA_SDK). Both can be set in the environment or in local/build.env.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=/dev/null
 [[ -f "$root/local/build.env" ]] && source "$root/local/build.env"
 export XWIN_DIR ASHITA_SDK
 

@@ -2,7 +2,7 @@
 _addon.name = 'bootleg'
 _addon.author = 'Akaden'
 _addon.version = '0.1.0'
-_addon.commands = {'bootleg'}
+_addon.commands = { 'bootleg' }
 
 package.cpath = windower.addon_path .. '?.dll;' .. package.cpath
 local native = require('bootleg_native')
@@ -20,7 +20,7 @@ local function start()
 end
 
 windower.register_event('addon command', function(...)
-    native.command(table.concat({...}, ' '))
+    native.command(table.concat({ ... }, ' '))
 end)
 
 windower.register_event('incoming chunk', function(id, original)
@@ -32,7 +32,9 @@ windower.register_event('outgoing chunk', function(id, original)
 end)
 
 windower.register_event('prerender', function()
-    if not started then start() end
+    if not started then
+        start()
+    end
     for _, line in ipairs(native.messages()) do
         windower.add_to_chat(207, '[bootleg] ' .. line)
     end

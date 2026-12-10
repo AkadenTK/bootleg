@@ -25,7 +25,7 @@ bool closes_by_itself(std::string_view message);
 // message counted from the end of that word, then the texts (docs/INTERNALS.md, "Timed text"). `word(at)` reads the
 // file's 32-bit word at byte `at`. Sets [from, to), counted like the offsets; false when the number is out of range,
 // a word can't be read or the offsets make no sense.
-bool event_message_span(const std::function<std::optional<uint32_t>(uint32_t at)>& word, int64_t number,
-                        uint32_t& from, uint32_t& to);
+bool event_message_span(const std::function<std::optional<uint32_t>(uint32_t at)>& word, int64_t number, uint32_t& from,
+                        uint32_t& to);
 
 } // namespace bootleg

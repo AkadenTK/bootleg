@@ -39,11 +39,11 @@ bool Encoder::start(const Config& config, std::string& error) {
 
     const std::string dir = config.buffer_dir + "\\";
     std::string cmd = quote(config.ffmpeg) +
-                      " -hide_banner -nostdin -loglevel warning -f matroska -i pipe:0 -map 0:v -fps_mode passthrough " +
-                      codec_args(config.lossless) +
-                      " -f segment -segment_time 1 -reset_timestamps 0 -segment_format matroska"
-                      " -segment_list_type csv -segment_list " + quote(dir + "segments.csv") + " " +
-                      quote(dir + "s%06d.mkv");
+        " -hide_banner -nostdin -loglevel warning -f matroska -i pipe:0 -map 0:v -fps_mode passthrough " +
+        codec_args(config.lossless) +
+        " -f segment -segment_time 1 -reset_timestamps 0 -segment_format matroska"
+        " -segment_list_type csv -segment_list " +
+        quote(dir + "segments.csv") + " " + quote(dir + "s%06d.mkv");
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -53,8 +53,9 @@ bool Encoder::start(const Config& config, std::string& error) {
     si.hStdError = log;
     PROCESS_INFORMATION pi{};
     std::wstring wcmd = widen(cmd);
-    BOOL ok = CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
-                             nullptr, widen(config.buffer_dir).c_str(), &si, &pi);
+    BOOL ok =
+        CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
+                       nullptr, widen(config.buffer_dir).c_str(), &si, &pi);
     CloseHandle(read_end);
     if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
     if (!ok) {

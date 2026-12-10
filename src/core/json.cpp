@@ -9,10 +9,26 @@ void Json::separate() {
     need_comma_ = false;
 }
 
-Json& Json::begin_object() { separate(); out_ += '{'; return *this; }
-Json& Json::end_object() { out_ += '}'; need_comma_ = true; return *this; }
-Json& Json::begin_array() { separate(); out_ += '['; return *this; }
-Json& Json::end_array() { out_ += ']'; need_comma_ = true; return *this; }
+Json& Json::begin_object() {
+    separate();
+    out_ += '{';
+    return *this;
+}
+Json& Json::end_object() {
+    out_ += '}';
+    need_comma_ = true;
+    return *this;
+}
+Json& Json::begin_array() {
+    separate();
+    out_ += '[';
+    return *this;
+}
+Json& Json::end_array() {
+    out_ += ']';
+    need_comma_ = true;
+    return *this;
+}
 
 Json& Json::key(std::string_view k) {
     separate();

@@ -61,13 +61,14 @@ TEST(timeline_row_fields) {
     r.obs.dialog.message = 6833;
     r.gate = GateResult{GateState::Closed, {"clip 0x010E7001 or20", "camera"}};
     std::string row = timeline_row(r, 1000);
-    CHECK_EQ(row, std::string(
-        "{\"frame\":344,\"present_us\":11466666,\"zone\":230,"
-        "\"event\":{\"id\":615,\"actor\":\"0x010E7001\",\"clock\":132},"
-        "\"packets\":[{\"dir\":\"in\",\"id\":\"0x034\"}],"
-        "\"starts\":[{\"entity\":\"0x010E7001\",\"entity_name\":\"Nonterene\",\"kind\":\"clip\",\"name\":\"or20\",\"routine\":\"oro1\",\"loops\":false,\"length\":86}],"
-        "\"camera\":\"moving\",\"dialog\":{\"state\":\"prompt\",\"message\":6833},"
-        "\"gate\":{\"state\":\"closed\",\"held_by\":[\"clip 0x010E7001 or20\",\"camera\"]}}"));
+    CHECK_EQ(row,
+             std::string("{\"frame\":344,\"present_us\":11466666,\"zone\":230,"
+                         "\"event\":{\"id\":615,\"actor\":\"0x010E7001\",\"clock\":132},"
+                         "\"packets\":[{\"dir\":\"in\",\"id\":\"0x034\"}],"
+                         "\"starts\":[{\"entity\":\"0x010E7001\",\"entity_name\":\"Nonterene\",\"kind\":\"clip\","
+                         "\"name\":\"or20\",\"routine\":\"oro1\",\"loops\":false,\"length\":86}],"
+                         "\"camera\":\"moving\",\"dialog\":{\"state\":\"prompt\",\"message\":6833},"
+                         "\"gate\":{\"state\":\"closed\",\"held_by\":[\"clip 0x010E7001 or20\",\"camera\"]}}"));
 }
 
 TEST(timeline_escapes_names) {

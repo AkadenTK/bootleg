@@ -30,16 +30,27 @@ std::string utf8(std::string_view s) { return game_text_utf8(s, cp932); }
 
 TEST(text_ascii_and_controls) {
     CHECK_EQ(utf8("I'd love to."), std::string("I'd love to."));
-    CHECK_EQ(utf8(std::string_view("a\x01" "b\x7f" "c", 5)), std::string("abc"));
+    CHECK_EQ(utf8(std::string_view("a\x01"
+                                   "b\x7f"
+                                   "c",
+                                   5)),
+             std::string("abc"));
 }
 
 TEST(text_european_row) {
     // German and French choices from the game's data files.
-    CHECK_EQ(utf8("Ich \x85\xdb" "berlege es mir noch einmal."), std::string("Ich überlege es mir noch einmal."));
-    CHECK_EQ(utf8("Position \x85\xc3" "ndern."), std::string("Position ändern."));
+    CHECK_EQ(utf8("Ich \x85\xdb"
+                  "berlege es mir noch einmal."),
+             std::string("Ich überlege es mir noch einmal."));
+    CHECK_EQ(utf8("Position \x85\xc3"
+                  "ndern."),
+             std::string("Position ändern."));
     CHECK_EQ(utf8("Revoir l'\x85\xc8v\x85\xc8nement."), std::string("Revoir l'événement."));
     CHECK_EQ(utf8("Encore une fois, s'il vous pla\x85\xcdt."), std::string("Encore une fois, s'il vous plaît."));
-    CHECK_EQ(utf8("gro\x85\xbe" "en \x85\xa3u\x85\xbe" "ere"), std::string("großen Äußere"));
+    CHECK_EQ(utf8("gro\x85\xbe"
+                  "en \x85\xa3u\x85\xbe"
+                  "ere"),
+             std::string("großen Äußere"));
     CHECK_EQ(utf8("\x85\x44Ingrid die Unbarmherzige\x85S?"), std::string("„Ingrid die Unbarmherzige“?"));
     CHECK_EQ(utf8("Man\x85\\uvrer"), std::string("Manœuvrer"));
 }
@@ -66,11 +77,16 @@ TEST(text_unknown) {
 // Event messages as the game's message files hold them (Bastok Markets 7416 and 7425, Southern San d'Oria 15622).
 TEST(text_timed_message_closes_by_itself) {
     using namespace std::string_view_literals;
-    CHECK(closes_by_itself("In the Gustaberg Mountains of\x07Southern Quon lies the industrial Republic of Bastok.\x7f" "4\x05\x00\x07"sv));
-    CHECK(!closes_by_itself("Hey, Gwill!\x07Is it true? You really saw Captain Volker!?\x7f" "1\x00\x07"sv));
-    CHECK(!closes_by_itself("I, Gondebaud, am an esteemed member of the storied Jeuno Institute.\x7f" "1\x00\x07"sv));
+    CHECK(closes_by_itself("In the Gustaberg Mountains of\x07Southern Quon lies the industrial Republic of Bastok.\x7f"
+                           "4\x05\x00\x07"sv));
+    CHECK(!closes_by_itself("Hey, Gwill!\x07Is it true? You really saw Captain Volker!?\x7f"
+                            "1\x00\x07"sv));
+    CHECK(!closes_by_itself("I, Gondebaud, am an esteemed member of the storied Jeuno Institute.\x7f"
+                            "1\x00\x07"sv));
     // A short timed pause, then the prompt (Ghelsba Outpost 7701; every message with both codes has them this way).
-    CHECK(!closes_by_itself("Your time in the battlefield is up!\x07Now exiting...\x7f" "4\x01\x7f" "1\x00\x07"sv));
+    CHECK(!closes_by_itself("Your time in the battlefield is up!\x07Now exiting...\x7f"
+                            "4\x01\x7f"
+                            "1\x00\x07"sv));
     // No code at all: the message state decides, as before.
     CHECK(!closes_by_itself("Plain."sv));
     CHECK(!closes_by_itself(""sv));
@@ -78,8 +94,14 @@ TEST(text_timed_message_closes_by_itself) {
 
 // A loaded event message file with three messages: length word, offsets from the end of it, texts.
 TEST(text_event_message_span) {
-    const std::string texts[] = {std::string("A.\x7f" "1\x00\x07", 6), std::string("Bb.\x7f" "4\x05\x00\x07", 8), "C"};
-    std::vector<uint32_t> words = {0, 3 * 4};  // length (filled in below), first offset
+    const std::string texts[] = {std::string("A.\x7f"
+                                             "1\x00\x07",
+                                             6),
+                                 std::string("Bb.\x7f"
+                                             "4\x05\x00\x07",
+                                             8),
+                                 "C"};
+    std::vector<uint32_t> words = {0, 3 * 4}; // length (filled in below), first offset
     uint32_t at = 3 * 4;
     std::string body;
     for (int i = 0; i < 3; ++i) {

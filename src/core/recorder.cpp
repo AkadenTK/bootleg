@@ -36,9 +36,7 @@ void Recorder::frame(FrameRecord rec, const std::string& local_time) {
     case State::Idle:
         if (rec.obs.event_begin) start_run(rec, local_time);
         break;
-    case State::InEvent:
-        write(rec);
-        break;
+    case State::InEvent: write(rec); break;
     case State::AfterEvent:
         if (rec.obs.event_begin && rec.present_us <= end_us_ + us(settings_.grace)) {
             for (const FrameRecord& h : held_) write(h);

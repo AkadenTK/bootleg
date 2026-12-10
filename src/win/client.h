@@ -107,7 +107,7 @@ struct Addresses {
     uintptr_t dispatch = 0;     // the event VM's opcode dispatcher (hooked)
     uintptr_t operand = 0;      // reads an opcode operand, resolving work variables
     uintptr_t code = 0;         // reads a 4-byte opcode operand
-    uintptr_t dx = 0;           // pointer to the client's Direct3D wrapper; its +8 is the device the client presents with
+    uintptr_t dx = 0; // pointer to the client's Direct3D wrapper; its +8 is the device the client presents with
 };
 
 // The Direct3D 8 device the client renders with (the host's wrapper of it, when the host wraps it), or 0.
@@ -121,12 +121,12 @@ constexpr uint16_t kChoiceOpcode = 0x24;
 
 // One opcode the event VM was about to execute.
 struct OpcodeRecord {
-    uintptr_t vm = 0;      // the event VM block
-    uint32_t owner = 0;    // its entity's server id
+    uintptr_t vm = 0; // the event VM block
+    uint32_t owner = 0; // its entity's server id
     uint16_t opcode = 0;
-    uint16_t exec = 0;     // execution pointer
-    int32_t message = -1;  // for opcodes that print a message: its number
-    uint32_t action = 0;   // for opcodes that start a routine: its 4cc
+    uint16_t exec = 0; // execution pointer
+    int32_t message = -1; // for opcodes that print a message: its number
+    uint32_t action = 0; // for opcodes that start a routine: its 4cc
     int64_t hidden_rows = -1; // for the open-choice opcode: bit N set hides row N
 };
 
@@ -142,7 +142,8 @@ std::vector<OpcodeRecord> take_opcodes();
 
 // Reads memory that may have gone away without faulting.
 bool read_bytes(uintptr_t address, void* out, size_t size);
-template <class T> T read(uintptr_t address, T fallback = T()) {
+template <class T>
+T read(uintptr_t address, T fallback = T()) {
     T v;
     return read_bytes(address, &v, sizeof v) ? v : fallback;
 }

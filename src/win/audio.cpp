@@ -76,27 +76,28 @@ bool install(AudioTap::Format& format, std::string& error) {
         IAudioClient* ac = nullptr;
         IAudioRenderClient* rc = nullptr;
         WAVEFORMATEX* wf = nullptr;
-        bool ok = SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
-                                             reinterpret_cast<void**>(&en))) &&
-                  SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev)) &&
-                  SUCCEEDED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&ac))) &&
-                  SUCCEEDED(ac->GetMixFormat(&wf)) &&
-                  SUCCEEDED(ac->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, wf, nullptr)) &&
-                  SUCCEEDED(ac->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&rc)));
+        bool ok = SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                             __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) &&
+            SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev)) &&
+            SUCCEEDED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&ac))) &&
+            SUCCEEDED(ac->GetMixFormat(&wf)) &&
+            SUCCEEDED(ac->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, wf, nullptr)) &&
+            SUCCEEDED(ac->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&rc)));
         if (ok) {
             format.rate = wf->nSamplesPerSec;
             format.channels = wf->nChannels;
             format.bits = wf->wBitsPerSample;
             format.block_align = wf->nBlockAlign;
             format.is_float = wf->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
-                              (wf->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
-                               reinterpret_cast<WAVEFORMATEXTENSIBLE*>(wf)->SubFormat == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
+                (wf->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+                 reinterpret_cast<WAVEFORMATEXTENSIBLE*>(wf)->SubFormat == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
             void** vt = *reinterpret_cast<void***>(rc);
             if (vt[3] != reinterpret_cast<void*>(&hook_get)) {
                 g_vtable = vt;
                 g_get = reinterpret_cast<GetBufferFn>(vt[3]);
                 g_release = reinterpret_cast<ReleaseBufferFn>(vt[4]);
-                ok = patch(&vt[3], reinterpret_cast<void*>(&hook_get)) && patch(&vt[4], reinterpret_cast<void*>(&hook_release));
+                ok = patch(&vt[3], reinterpret_cast<void*>(&hook_get)) &&
+                    patch(&vt[4], reinterpret_cast<void*>(&hook_release));
             }
         } else {
             error = "no audio output device";
@@ -119,8 +120,8 @@ bool AudioTap::start(const std::string& raw_path, std::string& error) {
     stop();
     if (!g_vtable && !install(format_, error)) return false;
     if (!format_.rate && !install(format_, error)) return false;
-    file_ = CreateFileW(widen(raw_path).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-                        nullptr);
+    file_ = CreateFileW(widen(raw_path).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                        FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file_ == INVALID_HANDLE_VALUE) return error = "can't write " + raw_path, false;
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -200,11 +201,13 @@ bool write_audio(const std::string& ffmpeg, const std::string& raw_path, const A
     const int64_t count = int64_t(double(duration_us) * f.rate / 1e6 + 0.5);
 
     const char* sample_format = f.is_float ? (f.bits == 64 ? "f64le" : "f32le")
-                                           : (f.bits == 16 ? "s16le" : f.bits == 24 ? "s24le" : "s32le");
+                                           : (f.bits == 16       ? "s16le"
+                                                  : f.bits == 24 ? "s24le"
+                                                                 : "s32le");
     std::string cmd = "\"" + ffmpeg + "\" -hide_banner -nostdin -loglevel error -y -f " + sample_format + " -ar " +
-                      std::to_string(f.rate) + " -ac " + std::to_string(f.channels) + " -i \"" + raw_path +
-                      "\" -af atrim=start_sample=" + std::to_string(first) + ":end_sample=" + std::to_string(first + count) +
-                      ",asetpts=PTS-STARTPTS -c:a flac \"" + out_path + "\"";
+        std::to_string(f.rate) + " -ac " + std::to_string(f.channels) + " -i \"" + raw_path +
+        "\" -af atrim=start_sample=" + std::to_string(first) + ":end_sample=" + std::to_string(first + count) +
+        ",asetpts=PTS-STARTPTS -c:a flac \"" + out_path + "\"";
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};

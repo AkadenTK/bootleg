@@ -2,8 +2,8 @@
 // addons commands, packets and chat, but no Direct3D or input hooks, so this module installs its own: it replaces
 // Present and BeginScene in the game device's method table and GetDeviceState in the keyboard's
 // (docs/INTERNALS.md, "Windower"). Everything else is the shared code in win/host.h.
-#include <windows.h>
 #include <d3d8.h>
+#include <windows.h>
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 
@@ -14,9 +14,9 @@
 #include <string>
 #include <vector>
 
-#include "windower/lua_api.h"
 #include "win/client.h"
 #include "win/host.h"
+#include "windower/lua_api.h"
 
 namespace {
 
@@ -63,7 +63,8 @@ struct InHook {
     ~InHook() { --g_in_hook; }
 };
 
-HRESULT STDMETHODCALLTYPE hook_present(IDirect3DDevice8* device, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
+HRESULT STDMETHODCALLTYPE hook_present(IDirect3DDevice8* device, const RECT* a, const RECT* b, HWND w,
+                                       const RGNDATA* r) {
     InHook guard;
     if (g_teardown) {
         g_bootleg.reset();
@@ -113,7 +114,9 @@ bool install(std::string& error) {
     std::string missing;
     bootleg::win::client::find(a, missing);
     auto* device = reinterpret_cast<IDirect3DDevice8*>(bootleg::win::client::game_device(a));
-    if (!device) return error = "the game's Direct3D device was not found" + (missing.empty() ? "" : " (" + missing + ")"), false;
+    if (!device)
+        return error = "the game's Direct3D device was not found" + (missing.empty() ? "" : " (" + missing + ")"),
+               false;
 
     IDirectInput8A* di = nullptr;
     IDirectInputDevice8A* keyboard = nullptr;
@@ -128,8 +131,8 @@ bool install(std::string& error) {
         g_begin_scene = reinterpret_cast<BeginSceneFn>(g_device_vt[kBeginSceneSlot]);
         g_get_state = reinterpret_cast<GetDeviceStateFn>(g_keyboard_vt[kGetDeviceStateSlot]);
         ok = patch(&g_device_vt[kPresentSlot], reinterpret_cast<void*>(&hook_present)) &&
-             patch(&g_device_vt[kBeginSceneSlot], reinterpret_cast<void*>(&hook_begin_scene)) &&
-             patch(&g_keyboard_vt[kGetDeviceStateSlot], reinterpret_cast<void*>(&hook_get_state));
+            patch(&g_device_vt[kBeginSceneSlot], reinterpret_cast<void*>(&hook_begin_scene)) &&
+            patch(&g_keyboard_vt[kGetDeviceStateSlot], reinterpret_cast<void*>(&hook_get_state));
     } else {
         error = "no DirectInput keyboard";
     }
@@ -174,7 +177,8 @@ int l_packet(lua_State* L) {
     const bool incoming = lua_toboolean(L, 1) != 0;
     const auto id = uint16_t(luaL_checkinteger(L, 2));
     const char* data = luaL_checklstring(L, 3, &size);
-    if (g_bootleg && !g_stopping) g_bootleg->packet(incoming, id, reinterpret_cast<const uint8_t*>(data), uint32_t(size));
+    if (g_bootleg && !g_stopping)
+        g_bootleg->packet(incoming, id, reinterpret_cast<const uint8_t*>(data), uint32_t(size));
     return 0;
 }
 
@@ -207,8 +211,8 @@ int l_stop(lua_State* L) {
 }
 
 const luaL_Reg kFunctions[] = {
-    {"start", l_start}, {"command", l_command}, {"packet", l_packet}, {"messages", l_messages}, {"stop", l_stop},
-    {nullptr, nullptr},
+    {"start", l_start},       {"command", l_command}, {"packet", l_packet},
+    {"messages", l_messages}, {"stop", l_stop},       {nullptr, nullptr},
 };
 
 } // namespace

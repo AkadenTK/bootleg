@@ -84,12 +84,14 @@ bool apply_setting(Settings& s, std::string_view key_in, std::string_view value_
         std::string v = lower(value);
         if (v == "gated") s.mode = Mode::Gated;
         else if (v == "manual") s.mode = Mode::Manual;
-        else if (v.rfind("hold", 0) == 0 && parse_int(std::string_view(v).substr(4), 0, 100000, s.mode_hold)) s.mode = Mode::Hold;
+        else if (v.rfind("hold", 0) == 0 && parse_int(std::string_view(v).substr(4), 0, 100000, s.mode_hold))
+            s.mode = Mode::Hold;
         else return error = "mode is gated, hold N or manual", false;
     } else if (key == "hold") {
         if (!parse_int(value, 1, 100000, s.hold)) return error = "hold is a whole number of frames, 1 or more", false;
     } else if (key == "choices") {
-        if (!parse_choices(value, s.choices)) return error = "choices are row numbers from 1, comma-separated (2,1), or none", false;
+        if (!parse_choices(value, s.choices))
+            return error = "choices are row numbers from 1, comma-separated (2,1), or none", false;
     } else if (key == "stamp") {
         std::string v = lower(value);
         if (v == "on") s.stamp = true;

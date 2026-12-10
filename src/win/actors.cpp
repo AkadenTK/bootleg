@@ -89,7 +89,8 @@ void ActorTracker::start_clip(uint32_t id, Actor& a, Clip c, const std::string& 
     if (!was.name.empty() && !was.finished) {
         // A step that played its whole length finished, even when the next one takes over on the same frame.
         const bool done = was.end_tick >= 0 && tick_ >= was.end_tick;
-        obs.ends.push_back({id, Kind::Clip, was.name, done ? EndWhy::Finished : EndWhy::Replaced, was.started_update == frame_});
+        obs.ends.push_back(
+            {id, Kind::Clip, was.name, done ? EndWhy::Finished : EndWhy::Replaced, was.started_update == frame_});
     }
     Start s;
     s.entity = id;
@@ -149,8 +150,10 @@ void ActorTracker::update_clip(uint32_t id, Actor& a, uintptr_t entity, bool fir
             was.time = now.time;
             was.finished = now.finished;
             // The idle's cycle, when it wasn't known: a routine's steps give only how long they play it.
-            if (now.loops && was.name == a.idle && a.idle_length < 0) a.idle_length = clip_length(queue, raw, true, now.time);
-            if (was.finished) obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Finished, was.started_update == frame_});
+            if (now.loops && was.name == a.idle && a.idle_length < 0)
+                a.idle_length = clip_length(queue, raw, true, now.time);
+            if (was.finished)
+                obs.ends.push_back({id, Kind::Clip, was.name, EndWhy::Finished, was.started_update == frame_});
             return;
         }
         if (!overdue) return;
@@ -327,7 +330,8 @@ void ActorTracker::update_routines(uint32_t id, Actor& a, uintptr_t entity, bool
     auto back_to_idle = [&](Task& t) {
         if (clip_started || t.idle_started || t.steps.empty() || t.next_step < t.steps.size()) return;
         const Step& last = t.steps.back();
-        if (!last.once || a.clip.name != last.clip || a.idle.empty() || a.clip.end_tick < 0 || tick_ < a.clip.end_tick) return;
+        if (!last.once || a.clip.name != last.clip || a.idle.empty() || a.clip.end_tick < 0 || tick_ < a.clip.end_tick)
+            return;
         t.idle_started = true;
         Clip c;
         c.name = a.idle;

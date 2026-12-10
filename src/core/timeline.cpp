@@ -25,7 +25,8 @@ std::string timeline_row(const FrameRecord& rec, int64_t run_start_us) {
     j.begin_object().field("frame", rec.frame).field("present_us", rec.present_us - run_start_us).field("zone", o.zone);
 
     if (o.event) {
-        j.key("event").begin_object()
+        j.key("event")
+            .begin_object()
             .field("id", o.event->id)
             .field("actor", hex_id(o.event->actor))
             .field("clock", o.event->clock)
@@ -33,7 +34,8 @@ std::string timeline_row(const FrameRecord& rec, int64_t run_start_us) {
     }
     if (o.event_begin) j.key("event_begin").begin_object().field("id", *o.event_begin).end_object();
     if (o.event_end) {
-        j.key("event_end").begin_object()
+        j.key("event_end")
+            .begin_object()
             .field("id", o.event_end->first)
             .field("why", to_string(o.event_end->second))
             .end_object();
@@ -81,7 +83,11 @@ std::string timeline_row(const FrameRecord& rec, int64_t run_start_us) {
     if (!o.loops.empty()) {
         j.key("loops").begin_array();
         for (const Loop& l : o.loops)
-            j.begin_object().field("entity", hex_id(l.entity)).field("name", l.name).field("count", l.count).end_object();
+            j.begin_object()
+                .field("entity", hex_id(l.entity))
+                .field("name", l.name)
+                .field("count", l.count)
+                .end_object();
         j.end_array();
     }
     if (o.event) j.field("camera", o.camera_moving ? "moving" : "still");

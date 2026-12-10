@@ -7,14 +7,29 @@
 namespace bootleg {
 namespace {
 
-std::filesystem::path utf8_path(const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); }
+std::filesystem::path utf8_path(const std::string& s) {
+    return std::filesystem::path(std::u8string(s.begin(), s.end()));
+}
 
 // Element ids used here.
 enum : uint32_t {
-    kEbml = 0x1A45DFA3, kSegment = 0x18538067, kInfo = 0x1549A966, kTracks = 0x1654AE6B, kTrackEntry = 0xAE,
-    kTrackNumber = 0xD7, kCodecId = 0x86, kCodecPrivate = 0x63A2, kVideo = 0xE0, kPixelWidth = 0xB0,
-    kPixelHeight = 0xBA, kColourSpace = 0x2EB524, kCluster = 0x1F43B675, kTimestamp = 0xE7, kSimpleBlock = 0xA3,
-    kBlockGroup = 0xA0, kBlock = 0xA1,
+    kEbml = 0x1A45DFA3,
+    kSegment = 0x18538067,
+    kInfo = 0x1549A966,
+    kTracks = 0x1654AE6B,
+    kTrackEntry = 0xAE,
+    kTrackNumber = 0xD7,
+    kCodecId = 0x86,
+    kCodecPrivate = 0x63A2,
+    kVideo = 0xE0,
+    kPixelWidth = 0xB0,
+    kPixelHeight = 0xBA,
+    kColourSpace = 0x2EB524,
+    kCluster = 0x1F43B675,
+    kTimestamp = 0xE7,
+    kSimpleBlock = 0xA3,
+    kBlockGroup = 0xA0,
+    kBlock = 0xA1,
 };
 
 void put_id(std::string& out, uint32_t id) {
@@ -86,7 +101,10 @@ public:
     explicit Reader(const std::string& path) : in_(utf8_path(path), std::ios::binary) {}
     bool ok() const { return bool(in_); }
     uint64_t pos() { return uint64_t(in_.tellg()); }
-    void seek(uint64_t p) { in_.clear(); in_.seekg(std::streamoff(p)); }
+    void seek(uint64_t p) {
+        in_.clear();
+        in_.seekg(std::streamoff(p));
+    }
     bool byte(uint8_t& b) {
         char c;
         if (!in_.get(c)) return false;
@@ -226,8 +244,9 @@ bool index_mkv(const std::string& path, MkvIndex& out, std::string& error) {
             std::string v;
             if (!r.read(v, size)) return error = "short element in " + path, false;
             cluster_ts = int64_t(r.uint_value(v));
-        } else if (!track_done && (id == kTrackNumber || id == kCodecId || id == kCodecPrivate || id == kPixelWidth ||
-                                   id == kPixelHeight || id == kColourSpace)) {
+        } else if (!track_done &&
+                   (id == kTrackNumber || id == kCodecId || id == kCodecPrivate || id == kPixelWidth ||
+                    id == kPixelHeight || id == kColourSpace)) {
             std::string v;
             if (!r.read(v, size)) return error = "short element in " + path, false;
             if (id == kTrackNumber) track_number = r.uint_value(v);
@@ -253,7 +272,10 @@ bool remux(const std::vector<SegmentRef>& segments, int64_t first_frame, const s
     const int64_t last_frame = first_frame + int64_t(present_us.size()) - 1;
 
     // Find each wanted frame in the segments.
-    struct Source { size_t segment; MkvIndex::Frame frame; };
+    struct Source {
+        size_t segment;
+        MkvIndex::Frame frame;
+    };
     std::vector<Source> sources;
     std::vector<MkvIndex> indices(segments.size());
     MkvTrack track;
@@ -268,7 +290,8 @@ bool remux(const std::vector<SegmentRef>& segments, int64_t first_frame, const s
     }
     if (sources.size() != present_us.size())
         return error = "segments hold " + std::to_string(sources.size()) + " of the run's " +
-                       std::to_string(present_us.size()) + " frames", false;
+                   std::to_string(present_us.size()) + " frames",
+               false;
 
     uint64_t clusters = 0;
     for (size_t i = 0; i < sources.size(); ++i)
@@ -298,7 +321,8 @@ bool remux(const std::vector<SegmentRef>& segments, int64_t first_frame, const s
             open_segment = s.segment;
         }
         in.seekg(std::streamoff(s.frame.offset));
-        if (!in.read(buf.data(), std::streamsize(buf.size()))) return error = "short read in " + segments[s.segment].path, false;
+        if (!in.read(buf.data(), std::streamsize(buf.size())))
+            return error = "short read in " + segments[s.segment].path, false;
         out.write(prefix.data(), std::streamsize(prefix.size()));
         out.write(buf.data(), std::streamsize(buf.size()));
     }
