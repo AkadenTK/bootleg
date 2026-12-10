@@ -49,6 +49,8 @@ function(bootleg_version_resource target file_name description)
 endfunction()
 
 add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+# Store only the PDB's file name in the DLLs, not the build machine's path.
+add_link_options(/pdbaltpath:%_PDB%)
 add_compile_options(/W3 /utf-8 -Wno-microsoft-include -Wno-nonportable-include-path -Wno-pragma-pack)
 
 # Code shared by both hosts that knows Windows, Direct3D 8 and the game client.
