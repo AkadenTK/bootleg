@@ -3,8 +3,9 @@
 What was checked, how, and with what result, as the spec's "Verification" section asks. Everything here was run on a
 development build made before the first release (its `impl` reads `bootleg-ashita 0.1.0` or `bootleg-windower
 0.1.0`) with the retail client under Wine, 1920x1080, near-lossless video unless noted. At the default settings
-0.8.0 records the same way; its options `qp`, `audio` and `timeline` and its settings files are not covered here.
-Runs were checked with `tools/check_run.py`, which validates a run directory against the spec and its video.
+0.8.0 records the same way; its options `qp`, `audio` and `timeline`, its settings files, unloading and quitting are
+covered in "0.8.0 in game" at the end. Runs were checked with `tools/check_run.py`, which validates a run directory
+against the spec and its video.
 
 Test events:
 
@@ -161,9 +162,9 @@ resolution is about one frame (33 ms) and it relies on the reference recording's
 - Frames right after arming can be late while the encoder starts (listed in `late_frames`).
 - The audio offset was measured once, on one event, to about one frame.
 - An event already running when bootleg is loaded is not recorded.
-- Windower 4 was run once, on a software-rendered display, where the game draws at about 6 fps; under the GPU
-  display the test machine uses, Windower itself crashes the client while presenting, with or
-  without bootleg loaded. Pacing under Windower is therefore unmeasured.
+- Windower 4 was run only on software-rendered displays: once where the game drew at about 6 fps, and for 0.8.0 under
+  Xvfb at 34 ms frames. Under the GPU display the test machine uses, Windower itself crashes the client while
+  presenting, with or without bootleg loaded.
 
 ## Windower 4
 
@@ -172,3 +173,32 @@ startup script, armed, drew the stamp, advanced every prompt, answered the choic
 and wrote the run. `tools/check_run.py` passed: 269 frames, video timestamps equal to `present_us`, every press
 `hold` frames after its gate opened, `run.json` naming `bootleg-windower 0.1.0` and the game's audio. Frames took
 about 165 ms each there, so every frame is listed as late; the clock stepped 8-12 per frame.
+
+## 0.8.0 in game
+
+Run on 2026-12-11 with the 0.8.0 build, the retail client under Wine at 1920x1080 on a software-rendered display
+(Xvfb), against an LSB server: event A, answer 2, settings `qp 20` and `post 1`, otherwise the defaults. Every run
+below passed `tools/check_run.py`, with 0 late frames.
+
+| Client | Run | Result |
+|---|---|---|
+| Ashita v4 | audio and timeline on | 873 frames, every press `hold` frames after its gate, `audio.flac` and `timeline.jsonl` written. |
+| Ashita v4 | `timeline off`, disarmed 15 s into the event | 503 frames, `run.json` says `"disarmed": true` and `"timeline": false`; no `timeline.jsonl`. |
+| Ashita v4 | `audio off` | 9446 frames (the choice waited for `choose 2`), no `audio.flac`, `run.json` says `"audio": "none"`. |
+| Windower 4 | audio and timeline on | 770 frames, every press `hold` frames after its gate. |
+| Windower 4 | `timeline off` | 770 frames, no `timeline.jsonl`. |
+| Windower 4 | `audio off` | 770 frames, no `audio.flac`, `"audio": "none"`. |
+
+Pre-roll folder: on both clients the `.buffer_*` folder in the output directory was gone within 3 s of every
+`disarm`, including the disarm during a run, whose video was written after it.
+
+Unloading and quitting:
+
+| Client | Action | Result |
+|---|---|---|
+| Ashita v4 | `/unload bootleg`, `/load bootleg`, twice | Unloads and loads each time; the game keeps drawing; settings kept. |
+| Ashita v4 | `/shutdown` with bootleg loaded | The client process exits (4 s). |
+| Windower 4 | `//lua unload bootleg` right after loading, twice in a row | Unloads each time; the game keeps drawing; `//lua list` shows no addon loaded; settings kept. |
+| Windower 4 | `//lua unload bootleg` after three armed runs and a disarm | Unloads; the game keeps drawing. |
+| Windower 4 | `/shutdown` with bootleg loaded | The character logs out and the client process exits (7 s). |
+
