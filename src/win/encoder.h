@@ -56,8 +56,10 @@ public:
     // when the encoder is behind. Returns the microseconds it waited.
     int64_t submit(const uint8_t* rows, int pitch, int64_t present_us);
 
-    // Ends the input: ffmpeg closes its last segment and exits.
+    // Ends the input: ffmpeg closes its last segment and exits. Once it has and every queued export is written, the
+    // buffer directory is deleted and finished() turns true.
     void finish_input();
+    bool finished() const { return finished_; }
 
     // Segments wholly before this frame may be deleted (unless an export still needs them).
     void keep_from(int64_t frame) { keep_from_ = frame; }
@@ -99,11 +101,12 @@ private:
     std::deque<ExportJob> jobs_;
     bool stopping_ = false;
     std::vector<Segment> segments_; // export thread only
-    size_t list_bytes_read_ = 0;    // export thread only
+    size_t list_bytes_read_ = 0; // export thread only
     std::atomic<int64_t> keep_from_{0};
     std::atomic<int64_t> segment_frames_{0};
     std::atomic<bool> ffmpeg_exited_{false};
     std::atomic<bool> failed_{false};
+    std::atomic<bool> finished_{false};
 
     std::vector<std::string> messages_;
     Stats stats_;

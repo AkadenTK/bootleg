@@ -259,7 +259,9 @@ yuv444p, or FFV1) into one-second Matroska segments listed in `segments.csv` in 
 directory. Those segments are the pre-roll buffer: segments older than the oldest frame a run may still need are
 deleted. When a run ends, an export thread waits for the segments holding its last frame, indexes them (EBML walk to
 each SimpleBlock), and writes `video.mkv` frame by frame with the exact present times, opening one segment at a time.
-ffmpeg's own timestamps are rounded to milliseconds, so they are not used.
+ffmpeg's own timestamps are rounded to milliseconds, so they are not used. At disarm the input ends and ffmpeg closes
+its last segment; once every run of that arming is exported, the export thread deletes the buffer directory. Unloading
+deletes any buffer directory still there.
 
 ## Audio
 

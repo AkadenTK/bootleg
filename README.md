@@ -26,7 +26,8 @@ bootleg is released under the MIT licence (`LICENSE`). Changes are listed in [`C
   for lossless video and FLAC for the audio. gyan.dev's "essentials" and "full" builds and BtbN's "gpl" builds have
   all three.
 - Disk space: about 35 MB/s at 1080p near-lossless, about 54 MB/s lossless. While armed, the pre-roll buffer (a few
-  seconds of encoded video) lives on disk in the output directory.
+  seconds of encoded video) lives on disk in the output directory, in a hidden `.buffer_*` folder that is deleted
+  after `disarm`, once the last run's video is written.
 - A spare core: ffmpeg encodes in real time while armed (about one core at 1080p near-lossless, three for lossless).
 
 ## Install

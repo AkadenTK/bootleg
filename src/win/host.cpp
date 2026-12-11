@@ -295,8 +295,12 @@ void Bootleg::disarm() {
 void Bootleg::present() {
     const int64_t now = now_us();
     measure_tick(now);
-    for (auto& e : retired_)
-        for (const std::string& m : e->take_messages()) host_.print(m);
+    // A disarmed encoder goes once its exports are written and its buffer directory is deleted.
+    for (auto it = retired_.begin(); it != retired_.end();) {
+        const bool finished = (*it)->finished(); // before its last messages are taken
+        for (const std::string& m : (*it)->take_messages()) host_.print(m);
+        it = finished ? retired_.erase(it) : it + 1;
+    }
     // Observe every frame, armed or not, so an event that starts while arming is followed from its start.
     Observation obs = game_.observe();
     if (!session_.armed()) return;

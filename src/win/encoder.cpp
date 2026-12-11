@@ -215,6 +215,13 @@ void Encoder::export_loop() {
             std::unique_lock<std::mutex> lock(mu_);
             cv_.wait_for(lock, std::chrono::milliseconds(250));
             if (stopping_ && jobs_.empty()) break;
+            // ffmpeg exits only after finish_input(), and no export comes after that: the buffer is no longer needed.
+            if (ffmpeg_exited_ && jobs_.empty()) {
+                lock.unlock();
+                remove_tree(config_.buffer_dir);
+                finished_ = true;
+                break;
+            }
         }
         refresh_segments();
         {
