@@ -33,7 +33,7 @@ constexpr int kBeginSceneSlot = 34;
 constexpr int kGetDeviceStateSlot = 9;
 
 // Lua runs on its own thread; the game calls the hooks on its render thread. Commands and chat lines cross
-// between them through these queues, and the shared code only ever runs on the render thread.
+// between them through these queues. The shared code runs on the render thread, except at unload (l_stop).
 class Host final : public bootleg::win::HostApi {
 public:
     void print(const std::string& line) override {
@@ -67,9 +67,11 @@ public:
 };
 
 Host g_host;
+// Held while the shared code is used, created or destroyed. Recursive: the stamp's own BeginScene, drawn during
+// Present, comes back through hook_begin_scene on the same thread.
+std::recursive_mutex g_bootleg_mu;
 std::unique_ptr<bootleg::win::Bootleg> g_bootleg; // created on the first Present, on the render thread
 std::atomic<bool> g_stopping{false};
-std::atomic<bool> g_teardown{false}; // the next Present destroys the shared code (it owns Direct3D objects)
 std::atomic<int> g_in_hook{0};
 void** g_device_vt = nullptr;
 void** g_keyboard_vt = nullptr;
@@ -85,10 +87,8 @@ struct InHook {
 HRESULT STDMETHODCALLTYPE hook_present(IDirect3DDevice8* device, const RECT* a, const RECT* b, HWND w,
                                        const RGNDATA* r) {
     InHook guard;
-    if (g_teardown) {
-        g_bootleg.reset();
-        g_teardown = false;
-    } else if (!g_stopping) {
+    std::unique_lock<std::recursive_mutex> lock(g_bootleg_mu);
+    if (!g_stopping) {
         if (!g_bootleg) g_bootleg = std::make_unique<bootleg::win::Bootleg>(g_host, device, kImpl);
         std::deque<std::string> commands;
         {
@@ -98,12 +98,14 @@ HRESULT STDMETHODCALLTYPE hook_present(IDirect3DDevice8* device, const RECT* a, 
         for (const std::string& c : commands) g_bootleg->command(c);
         g_bootleg->present();
     }
+    lock.unlock();
     return g_present(device, a, b, w, r);
 }
 
 HRESULT STDMETHODCALLTYPE hook_begin_scene(IDirect3DDevice8* device) {
     InHook guard;
     HRESULT hr = g_begin_scene(device);
+    std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
     if (g_bootleg && !g_stopping) g_bootleg->begin_scene();
     return hr;
 }
@@ -112,8 +114,10 @@ HRESULT STDMETHODCALLTYPE hook_get_state(IDirectInputDevice8A* device, DWORD siz
     InHook guard;
     HRESULT hr = g_get_state(device, size, data);
     // Only the keyboard's state is 256 bytes.
-    if (SUCCEEDED(hr) && size == 256 && data && g_bootleg && !g_stopping)
-        g_bootleg->keyboard_state(static_cast<uint8_t*>(data), size);
+    if (SUCCEEDED(hr) && size == 256 && data) {
+        std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
+        if (g_bootleg && !g_stopping) g_bootleg->keyboard_state(static_cast<uint8_t*>(data), size);
+    }
     return hr;
 }
 
@@ -193,6 +197,7 @@ int l_start(lua_State* L) {
         g_host.settings_text_ = luaL_checklstring(L, 2, nullptr);
     }
     std::string error;
+    g_stopping = false;
     const bool ok = g_device_vt || install(error);
     lua_pushboolean(L, ok);
     lua_pushstring(L, error.c_str());
@@ -212,6 +217,7 @@ int l_packet(lua_State* L) {
     const bool incoming = lua_toboolean(L, 1) != 0;
     const auto id = uint16_t(luaL_checkinteger(L, 2));
     const char* data = luaL_checklstring(L, 3, &size);
+    std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
     if (g_bootleg && !g_stopping)
         g_bootleg->packet(incoming, id, reinterpret_cast<const uint8_t*>(data), uint32_t(size));
     return 0;
@@ -245,15 +251,15 @@ int l_saved_settings(lua_State* L) {
     return 1;
 }
 
-// stop(): before the addon unloads. The render thread tears the shared code down at its next Present (finishing a
-// run's video first), then the methods are put back.
+// stop(): before the addon unloads, and when the game quits. Puts the methods back, then tears the shared code down
+// on this thread (finishing a run's video first). Windower's game thread waits for the addon's unload to return, so
+// it presents no frame meanwhile and nothing else is using Direct3D or the client's memory: waiting for a Present
+// here would never end.
 int l_stop(lua_State* L) {
     (void)L;
-    if (g_bootleg) {
-        g_teardown = true;
-        for (int waited = 0; g_teardown && waited < 600000; waited += 10) Sleep(10);
-    }
     uninstall();
+    std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
+    g_bootleg.reset();
     return 0;
 }
 

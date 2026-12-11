@@ -65,8 +65,9 @@ Each entity running event script owns an event VM block (entity +0xD4). Its layo
 **Opcode hook.** The VM executes every opcode through one dispatcher, `ExecOpcode(this = VM block, short opcode)`,
 found by `0F BF 44 24 04 3D DA 00 00 00 0F 87` (0xDB opcodes). bootleg replaces its first instruction
 (`movsx eax, word ptr [esp+4]`, 5 bytes) with a jump to a stub that saves registers, calls `on_opcode(vm, opcode)`,
-restores them, runs the replaced instruction and jumps back. The hook is removed on unload (from the game thread, so
-nothing is inside the stub). `on_opcode` records the VM, its owner, the opcode and the execution pointer, and:
+restores them, runs the replaced instruction and jumps back. The hook is removed on unload (from the game thread, or
+under Windower while the game thread waits for the addon's unload, so nothing is inside the stub). `on_opcode` records
+the VM, its owner, the opcode and the execution pointer, and:
 
 - for message opcodes 0x1D and 0x48 (operand 1), the open-choice opcode 0x24 (operand 1, the message holding the
   choice's title and rows; operand 3 is the default row and operand 5 the hidden-row mask), 0x2B and 0x49 (operand 5), 0xB0 (operand 10): the message number,
@@ -291,8 +292,10 @@ BeginScene (34) in that device's method table. Creating a throwaway device of ou
 fail the process (0xC0000409), so it doesn't. The keyboard: a throwaway DirectInput 8 keyboard of our own gives the
 method table every keyboard shares; GetDeviceState (9) is replaced, and only 256-byte reads (the keyboard's) are
 touched. The addon retries starting each frame until the device exists. The shared code (`win/host.h`) is created on the
-first Present with the device it was called with, and destroyed on the render thread before the methods are put back
-when the addon unloads.
+first Present with the device it was called with. When the addon unloads (also when the game quits), `stop()` puts the
+methods back and destroys the shared code on the Lua thread: Windower's game thread waits for an addon's unload to
+return, so it draws no frame meanwhile and a wait there for the render thread would never end. A lock keeps the hooks
+and the unload from using the shared code at the same time.
 
 ## Sources
 
