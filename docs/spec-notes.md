@@ -26,7 +26,6 @@ which section it concerns. Items the spec has since settled are removed.
    introduction (`s000`-`s028`), its fades (`fdi2`, `fdo2`) and its overlay (`ovl1`) are started by the script by
    name and play visual effects. The routine definition ("the four-character name the script or packet asks for")
    covers them, and bootleg reports them as routines, but the effect definition ("A visual effect started on an
-   entity ..., by its four-character DAT name") also reads as if it fits, and an earlier bootleg took them as
-   effects. Proposed, at the end of **Effect.**: "A named sequence the script or the server starts is a routine even
-   when all it plays is visual effects (scene sequences, fades, overlays); `effect` is for an effect no such
-   sequence starts."
+   entity ..., by its four-character DAT name") also reads as if it fits. Proposed, at the end of **Effect.**: "A
+   named sequence the script or the server starts is a routine even when all it plays is visual effects (scene
+   sequences, fades, overlays); `effect` is for an effect no such sequence starts."

@@ -199,18 +199,17 @@ words pad. Seen: type 0 (1 or 2 words, start and end markers), type 1 (2 words),
 (tlk0: `ta0?` 53 + `tlk?` 186 = 239; oro0: `or0?` 72 + `or1?` 112 = 184; oro1: `or2?` 96; dis0: `dis?` 93, blend-in
 and blend-out 20). Read from the game's own files first (`ROM/70/114.DAT` and others hold type-7 chunks named
 `tlk0`, `thk1`, `pas0`; the same bytes are in memory), then from Gondebaud's schedules live. Every scheduler task is a
-routine, the ones the script starts by name with 0x45 (load and start a scheduler on two entities, 4cc in operand 11)
-included: scene schedules `s000`-`s028`, fades, `ovl1`. An earlier build reported those as effects and let them go
-after 2 s; the spec's routine is the named sequence the script asks for. A load-routine opcode (0x5B, 0x66; run again every
-update until loaded) whose routine hasn't started is reported as pending, with the
-routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
+routine, the ones the script starts by name with 0x45 (load and start a scheduler on two entities, 4cc in operand
+11) included: scene schedules `s000`-`s028`, fades, `ovl1`. The spec's routine is the named sequence the script asks
+for. A load-routine opcode (0x5B, 0x66; run again every update until loaded) whose routine hasn't started is
+reported as pending, with the routine's 4cc (operand 11). The hook also records 0x2C and 0x2D names (operand 9).
 
-An earlier build named a routine by entity +0x1EC (the 4cc of the action the entity was last told to perform) and
-its length from +0x94 + +0x98 (elapsed and remaining time of the scheduler's current step). Both were wrong for some
-tasks: the client starts schedulers that no action command names (in B: turns and looks toward another actor after
-the look-at opcodes 0x1E, 0x27 and 0x4A, and short schedules on bystanders while another actor talks), so +0x1EC was
-empty or stale for them and they were reported as `????`; and +0x94/+0x98 cover only the step running when the task
-appears. The resource name and length cover every scheduler.
+Entity +0x1EC (the 4cc of the action the entity was last told to perform) and +0x94 + +0x98 (elapsed and remaining
+time of the scheduler's current step) don't give a routine's name and length for every task: the client starts
+schedulers that no action command names (in B: turns and looks toward another actor after the look-at opcodes 0x1E,
+0x27 and 0x4A, and short schedules on bystanders while another actor talks), so +0x1EC is empty or stale for them;
+and +0x94/+0x98 cover only the step running when the task appears. The resource name and length cover every
+scheduler.
 
 Found by walking live scheduler tasks during B with the dev plugin's memory reader (the resource's name sits at +0x20
 for every schedule seen: `tlk0`, `s044`, `v001`, `fdo1`, `fdi1`), then reading the initialiser above for what +0x80

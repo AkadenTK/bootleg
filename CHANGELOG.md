@@ -10,28 +10,38 @@ frame-counted values (`hold`, the forced press, the retry, `late_frames`) counte
 
 ## [0.8.0]
 
-First public release. Earlier builds were numbered 0.1.0 and were not published.
+First public release.
 
-### Added
+### Packages
 
-- Release packages for Ashita v4 (`bootleg-ashita-<version>.zip`) and Windower 4 (`bootleg-windower-<version>.zip`),
-  built by GitHub Actions on every push and attached to a draft release for each version tag.
-- Options `qp` (quality of near-lossless video, default 6), `audio on|off` (default on) and `timeline on|off`
-  (default on; off records only the video, audio and `run.json`).
-- `run.json` records `qp`, `audio` and `timeline` with the other settings.
-- One version number, in `VERSION`, stamped into both DLLs (file properties and `impl`), Ashita's plugin list and the
-  Windower addon.
-- `tools/fetch-deps.sh` downloads the build dependencies; `tools/build.sh package` builds both packages.
-- `tools/lint.sh`: clang-format, stylua, selene, ruff and shellcheck, also run in CI.
-- `tools/check_run.py` checks the video alone for runs recorded with `timeline off`.
+- `bootleg-ashita-0.8.0.zip` for Ashita v4 and `bootleg-windower-0.8.0.zip` for Windower 4, built by GitHub Actions.
+  Install steps are in the README.
 
-### Changed
+### Recording
 
-- Settings are stored the way each client stores them: `config\bootleg\bootleg.ini` for Ashita (was
-  `config\bootleg\bootleg.txt`, which is no longer read) and `addons\bootleg\data\settings.xml` for Windower (was
-  `data\bootleg.txt`).
-- `choices` is kept for the session only and no longer saved: saved answers would be given to every later choice.
-- Recording options (`pre`, `post`, `grace`, `out`, `ffmpeg`, `video`, `qp`, `audio`, `timeline`) changed while armed
-  take effect at the next `arm`; `mode`, `hold` and `stamp` take effect at once.
-- `ffmpeg` checks that the file exists when set, and `arm` without it says how to set it. Paths may be quoted.
-- `out` left unset now means `runs` in the data directory at arm time, instead of a path saved into the settings.
+- While armed, bootleg records each event (an NPC conversation or a cutscene) into a run directory: the video, the
+  game's audio (`audio.flac`), a per-frame timeline (`timeline.jsonl`) and `run.json` with the settings it was
+  recorded with. Events that follow within `grace` seconds join the same run.
+- Dialog advances by itself once a scene has settled (`mode gated`), after a fixed number of frames (`mode hold N`),
+  or not at all (`mode manual`). Choice menus are answered from `choices 2,1` or `choose N`.
+- `ffmpeg` must be set to the path of `ffmpeg.exe` before the first `arm`. bootleg checks that the file exists when
+  you set it, and `arm` without it says how to set it.
+
+### Options
+
+- `mode`, `hold`, `stamp`, `pre`, `post`, `grace`, `out`, `ffmpeg`, `video`, `qp` (quality of near-lossless video,
+  default 6), `audio on|off` (default on) and `timeline on|off` (default on; off records only the video, audio and
+  `run.json`). Paths may be quoted.
+- `mode`, `hold` and `stamp` take effect at once. The others changed while armed take effect at the next `arm`.
+- Settings live in `config\bootleg\bootleg.ini` under Ashita and `addons\bootleg\data\settings.xml` under
+  Windower, written with the defaults the first time bootleg loads.
+- `out` left unset means `runs` in bootleg's data directory.
+- `choices` lasts until bootleg unloads and is not saved.
+
+### Tools
+
+- `tools/check_run.py` checks a run directory against the spec and its video, including runs recorded with
+  `timeline off`.
+- `tools/fetch-deps.sh` downloads the build dependencies and `tools/build.sh package` builds both packages.
+- The version in `VERSION` is stamped into both DLLs, Ashita's plugin list, the Windower addon and `impl` in each
+  run's files.
