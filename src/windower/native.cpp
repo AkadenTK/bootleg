@@ -78,6 +78,10 @@ Host g_host;
 // Present, comes back through hook_begin_scene on the same thread.
 std::recursive_mutex g_bootleg_mu;
 std::unique_ptr<bootleg::win::Bootleg> g_bootleg; // created on the first Present, on the render thread
+// The same, for packets, which don't take g_bootleg_mu: Windower hands the Lua handlers an injected packet from inside
+// a BeginScene/EndScene pair, the stamp's among them, and waits for them while the render thread holds g_bootleg_mu.
+// Bootleg::packet guards its own state, and the Lua thread that calls it is the one that destroys the shared code.
+std::atomic<bootleg::win::Bootleg*> g_packet_sink{nullptr};
 std::atomic<bool> g_stopping{false};
 std::atomic<int> g_in_hook{0};
 void** g_device_vt = nullptr;
@@ -96,7 +100,10 @@ HRESULT STDMETHODCALLTYPE hook_present(IDirect3DDevice8* device, const RECT* a, 
     InHook guard;
     std::unique_lock<std::recursive_mutex> lock(g_bootleg_mu);
     if (!g_stopping) {
-        if (!g_bootleg) g_bootleg = std::make_unique<bootleg::win::Bootleg>(g_host, device, kImpl);
+        if (!g_bootleg) {
+            g_bootleg = std::make_unique<bootleg::win::Bootleg>(g_host, device, kImpl);
+            g_packet_sink = g_bootleg.get();
+        }
         std::deque<std::string> commands;
         {
             std::lock_guard<std::mutex> lock(g_host.mu_);
@@ -225,11 +232,10 @@ int l_packet(lua_State* L) {
     const auto id = uint16_t(luaL_checkinteger(L, 2));
     const char* data = luaL_checklstring(L, 3, &size);
     const bool injected = lua_toboolean(L, 4) != 0;
-    std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
-    lua_pushboolean(
-        L,
-        g_bootleg && !g_stopping &&
-            g_bootleg->packet(incoming, id, reinterpret_cast<const uint8_t*>(data), uint32_t(size), injected));
+    bootleg::win::Bootleg* sink = g_packet_sink;
+    lua_pushboolean(L,
+                    sink && !g_stopping &&
+                        sink->packet(incoming, id, reinterpret_cast<const uint8_t*>(data), uint32_t(size), injected));
     return 1;
 }
 
@@ -289,6 +295,7 @@ int l_stop(lua_State* L) {
     uninstall();
     {
         std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
+        g_packet_sink = nullptr;
         g_bootleg.reset();
     }
     return push_injections(L);
