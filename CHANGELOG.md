@@ -5,19 +5,28 @@ versions follow [Semantic Versioning](https://semver.org/) as described in [`doc
 
 ## [Unreleased]
 
-### Added
-
-- `time HH:MM` and `weather NAME` hold the client's Vana'diel time and weather from `arm` to `disarm`, so a scene is
-  recorded under chosen conditions without GM commands on the server. The server's weather updates are kept from the
-  client meanwhile; zoning, `disarm` and unloading give the server's time and weather back. `run.json` names what was
-  held (`pin`). Both are `off` by default, which leaves the time and weather alone.
-
-### Fixed
-
-- Windower: a packet another addon injected while bootleg drew its stamp could freeze the client.
-
 Planned for 0.9.0: recording at 60 fps (an `fps 30|60` option), once it has been checked in game. It needs the
 frame-counted values (`hold`, the forced press, the retry, `late_frames`) counted in game ticks and a spec change.
+
+## [0.8.1]
+
+### Time and weather
+
+- `time HH:MM` and `weather NAME` pick the Vana'diel time and weather your client shows while armed, so a scene can
+  be recorded at night in the rain without GM commands on the server. `time 18:00` and `weather rain`, for example.
+  `weather` takes a name (`sunshine`, `fog`, `thunderstorms`, `auroras` and so on, the README has the list) or its
+  number.
+- The hold starts at `arm` and lasts the whole recording: the clock stands still at the time you gave, and weather
+  updates from the server are kept from the client until `disarm`. `disarm`, zoning or unloading bootleg gives you the
+  server's time and weather back. `status` shows what's held.
+- Each run's `run.json` says what was held (`pin`), and if a zone change ended the hold partway through, the frame
+  it ended on.
+- Nothing goes to the server, so other players keep seeing the server's time and weather. Both are `off` by
+  default, which leaves the time and weather alone.
+
+### Fixes
+
+- Windower: a packet another addon injected while bootleg drew its stamp could freeze the client.
 
 ## [0.8.0]
 

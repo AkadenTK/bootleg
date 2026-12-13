@@ -180,7 +180,7 @@ the video's frame index is `frame - first_frame`.
 
 | Field | Meaning |
 |---|---|
-| `impl` | Implementation and version: `bootleg-ashita 0.8.0` or `bootleg-windower 0.8.0`. |
+| `impl` | Implementation and version: `bootleg-ashita 0.8.1` or `bootleg-windower 0.8.1`. |
 | `spec` | Spec version (0). |
 | `width`, `height` | The back buffer's size, which is the video's. |
 | `first_frame`, `frame_count` | Frame number of the run's first frame (counted from arming) and the number of frames. |
