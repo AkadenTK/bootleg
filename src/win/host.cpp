@@ -17,8 +17,16 @@ constexpr uint8_t kDikReturn = 0x1C;
 constexpr uint8_t kDikUp = 0xC8;
 constexpr uint8_t kDikDown = 0xD0;
 
+// What was held of the time and weather during a run.
+struct PinMeta {
+    std::optional<int> time, weather;
+    std::optional<int64_t> until_frame; // released during the run: the first frame not held
+    std::string why;
+};
+
 struct RunMeta {
     std::string impl;
+    std::optional<PinMeta> pin;
     Settings settings;
     int width = 0, height = 0;
     std::string audio = "none";
@@ -57,6 +65,17 @@ std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::stri
     j.key("choices").begin_array();
     for (int c : st.choices) j.value(c);
     j.end_array().end_object();
+    if (m.pin) {
+        j.key("pin").begin_object();
+        if (m.pin->time) j.field("time", clock_text(*m.pin->time));
+        else j.key("time").null();
+        if (m.pin->weather) j.field("weather", weather_text(*m.pin->weather));
+        else j.key("weather").null();
+        if (m.pin->until_frame) j.field("until_frame", *m.pin->until_frame).field("released", m.pin->why);
+        j.end_object();
+    } else {
+        j.key("pin").null();
+    }
     j.field("audio", m.audio);
     if (!m.audio_file.empty()) {
         // Measured once against an outside recording (docs/verification.md, "Audio"): a sound sits this much later
@@ -229,6 +248,10 @@ void Bootleg::status() {
                 setting_text(s, "audio") + ", timeline " + setting_text(s, "timeline") + ", pre " +
                 setting_text(s, "pre") + " s, post " + setting_text(s, "post") + " s, grace " +
                 setting_text(s, "grace") + " s");
+    host_.print("time " + setting_text(s, "time") + ", weather " + setting_text(s, "weather") +
+                (hold_.active ? " (holding " + (hold_.time ? clock_text(*hold_.time) : "the server's time") + ", " +
+                         (hold_.weather ? weather_text(*hold_.weather) : "the server's weather") + ")"
+                              : ""));
     host_.print("out " + (s.out_dir.empty() ? host_.data_dir() + "\\runs" : s.out_dir) + ", ffmpeg " +
                 (s.ffmpeg.empty() ? "(not set)" : s.ffmpeg));
 }
@@ -272,12 +295,14 @@ void Bootleg::arm() {
     host_.print("armed: " + std::to_string(capture_.width()) + "x" + std::to_string(capture_.height()) + ", " +
                 mode_text(s) + ", runs go to " + out);
     host_.log("armed, buffer " + buffer_dir_);
+    hold_begin();
 }
 
 void Bootleg::disarm() {
     if (!session_.armed()) return;
     capture_.drain(*encoder_);
     session_.disarm(); // finishes a run in progress and queues its export
+    hold_end("disarm");
     audio_.stop();
     encoder_->finish_input();
     retired_.push_back(std::move(encoder_));
@@ -304,6 +329,7 @@ void Bootleg::present() {
     // Observe every frame, armed or not, so an event that starts while arming is followed from its start.
     Observation obs = game_.observe();
     if (!session_.armed()) return;
+    hold_frame();
 
     std::optional<Press> delivered;
     {
@@ -382,8 +408,76 @@ void Bootleg::keyboard_state(uint8_t* keys, uint32_t size) {
     press_next_.reset();
 }
 
-void Bootleg::packet(bool incoming, uint16_t id, const uint8_t* data, uint32_t size) {
+bool Bootleg::packet(bool incoming, uint16_t id, const uint8_t* data, uint32_t size, bool injected) {
     game_.packet(incoming, id, data, size);
+    if (!incoming) return false;
+    std::lock_guard<std::mutex> lock(gate_mu_);
+    return gate_.incoming(id, data, size, injected);
+}
+
+void Bootleg::hold_begin() {
+    const Settings& s = armed_settings_;
+    hold_ = Hold{};
+    if (s.time) {
+        if (const std::optional<uint32_t> now = game_.clock()) {
+            hold_.time = s.time;
+            hold_.clock = clock_at(*now, *s.time);
+            game_.hold_clock(hold_.clock);
+        } else {
+            host_.print("can't hold the time: the client's clock was not found");
+        }
+    }
+    if (s.weather) {
+        if ((hold_.weather_before = game_.weather())) hold_.weather = s.weather;
+        else host_.print("can't hold the weather: the client's weather was not found");
+    }
+    if (!hold_.time && !hold_.weather) return;
+    const std::optional<WeatherState> held =
+        hold_.weather ? std::optional<WeatherState>(WeatherState{0, uint16_t(*hold_.weather), 0}) : std::nullopt;
+    {
+        std::lock_guard<std::mutex> lock(gate_mu_);
+        gate_.begin(held);
+    }
+    if (held) {
+        const WeatherPacket p = weather_packet(*held);
+        host_.inject_incoming(p.data(), uint32_t(p.size()));
+    }
+    hold_.active = true;
+    host_.print(
+        "holding " + (hold_.time ? "Vana'diel time " + clock_text(*hold_.time) : std::string("the server's time")) +
+        " and " + (hold_.weather ? "weather " + weather_text(*hold_.weather) : std::string("the server's weather")) +
+        " until disarm");
+}
+
+void Bootleg::hold_frame() {
+    if (!hold_.active) return;
+    bool zoned;
+    {
+        std::lock_guard<std::mutex> lock(gate_mu_);
+        zoned = gate_.zoned();
+    }
+    // A zone-in sets the clock, so a clock that changed under the hold is a zone-in too.
+    if (zoned || (hold_.time && !game_.hold_clock(hold_.clock))) hold_end("zone");
+}
+
+void Bootleg::hold_end(const std::string& why) {
+    if (!hold_.active) return;
+    std::optional<WeatherState> server;
+    {
+        std::lock_guard<std::mutex> lock(gate_mu_);
+        server = gate_.server_weather();
+        gate_.end();
+    }
+    if (hold_.time) game_.release_clock();
+    // After a zone-in the client has the new zone's weather from the server; otherwise put back the server's last.
+    if (hold_.weather && why != "zone") {
+        const WeatherPacket p = weather_packet(server ? *server : *hold_.weather_before);
+        host_.inject_incoming(p.data(), uint32_t(p.size()));
+    }
+    hold_.active = false;
+    hold_.released_frame = session_.frames();
+    hold_.released_why = why;
+    host_.print("time and weather released (" + why + "): the server's again");
 }
 
 void Bootleg::measure_tick(int64_t now) {
@@ -427,7 +521,15 @@ void Bootleg::timeline_line(const std::string& line) { timeline_ << line << '\n'
 
 void Bootleg::run_finished(const RunSummary& summary) {
     timeline_.close();
-    RunMeta meta{impl_, run_settings(), capture_.width(), capture_.height(), "none", ""};
+    RunMeta meta{impl_, std::nullopt, run_settings(), capture_.width(), capture_.height(), "none", ""};
+    // The hold began before the run's first frame (at arming); it covers the run unless it ended before that frame.
+    if ((hold_.time || hold_.weather) && !(hold_.released_frame && *hold_.released_frame <= summary.first_frame)) {
+        meta.pin = PinMeta{hold_.time, hold_.weather, std::nullopt, ""};
+        if (hold_.released_frame && *hold_.released_frame <= summary.last_frame) {
+            meta.pin->until_frame = hold_.released_frame;
+            meta.pin->why = hold_.released_why;
+        }
+    }
     const std::string dir = run_dir_;
     // The run's audio: the game's output from the run's first frame for as long as the video lasts.
     struct AudioCut {

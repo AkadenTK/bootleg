@@ -34,6 +34,8 @@ public:
     // nullopt when nothing is saved yet.
     virtual std::optional<SettingList> load_settings() = 0;
     virtual void save_settings(const SettingList& settings) = 0;
+    // Hands the client a packet as if the server had sent it.
+    virtual void inject_incoming(const uint8_t* data, uint32_t size) = 0;
 };
 
 class Bootleg : private RunSink {
@@ -50,8 +52,9 @@ public:
     // When the game begins a scene on the back buffer: the first one after a Present downloads that frame.
     void begin_scene();
 
-    // Event packets and the zone come from the host's packet hooks.
-    void packet(bool incoming, uint16_t id, const uint8_t* data, uint32_t size);
+    // Every packet, from the host's packet hooks, before the client sees it; `injected` when an addon or plugin
+    // (bootleg among them) made it. True when the client must not see it.
+    bool packet(bool incoming, uint16_t id, const uint8_t* data, uint32_t size, bool injected);
 
     // The host's keyboard hook, before the game reads the keyboard state. Adds bootleg's press when one is
     // due; never touches any other key.
@@ -67,6 +70,22 @@ private:
     // The settings a run uses: the recording ones as they were at arming, the advance ones as they are now.
     Settings run_settings() const;
     void measure_tick(int64_t now);
+
+    // Holding the time and weather from arming to disarming (README.md, "Time and weather").
+    void hold_begin();
+    void hold_frame();
+    void hold_end(const std::string& why);
+    struct Hold {
+        std::optional<int> time;    // the minute of the day held
+        std::optional<int> weather; // the weather held
+        uint32_t clock = 0;         // the clock value held
+        std::optional<WeatherState> weather_before; // the client's weather when the hold began
+        bool active = false;
+        std::optional<int64_t> released_frame; // the first frame not held, when it ended while armed
+        std::string released_why;
+    } hold_;
+    std::mutex gate_mu_; // the packet hooks may call from another thread
+    PinGate gate_;
     bool camera_moved();
 
     // RunSink

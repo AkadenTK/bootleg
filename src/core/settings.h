@@ -1,6 +1,7 @@
 // Settings, how hosts store them, and the command line both hosts accept after their command prefix.
 // README.md, "Options", documents every setting.
 #pragma once
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,6 +27,8 @@ struct Settings {
     int qp = 6;            // near-lossless H.264 quantizer: 0 (lossless) to 51 (smallest)
     bool audio = true;     // capture the game's audio into audio.flac
     bool timeline = true;  // write timeline.jsonl, the per-frame metadata
+    std::optional<int> time;    // Vana'diel minute of the day held while armed; unset: the server's time
+    std::optional<int> weather; // weather held while armed (0 to 19); unset: the server's weather
 };
 
 std::string mode_text(const Settings& s); // "gated", "hold 30", "manual"

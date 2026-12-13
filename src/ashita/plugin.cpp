@@ -62,16 +62,14 @@ public:
 
     bool HandleIncomingPacket(uint16_t id, uint32_t size, const uint8_t* data, uint8_t* modified, uint32_t sizeChunk,
                               const uint8_t* dataChunk, bool injected, bool blocked) override {
-        (void)modified, (void)sizeChunk, (void)dataChunk, (void)injected, (void)blocked;
-        if (bootleg_) bootleg_->packet(true, id, data, size);
-        return false;
+        (void)modified, (void)sizeChunk, (void)dataChunk, (void)blocked;
+        return bootleg_ && bootleg_->packet(true, id, data, size, injected);
     }
 
     bool HandleOutgoingPacket(uint16_t id, uint32_t size, const uint8_t* data, uint8_t* modified, uint32_t sizeChunk,
                               const uint8_t* dataChunk, bool injected, bool blocked) override {
-        (void)modified, (void)sizeChunk, (void)dataChunk, (void)injected, (void)blocked;
-        if (bootleg_) bootleg_->packet(false, id, data, size);
-        return false;
+        (void)modified, (void)sizeChunk, (void)dataChunk, (void)blocked;
+        return bootleg_ && bootleg_->packet(false, id, data, size, injected);
     }
 
     void Direct3DPresent(const RECT*, const RECT*, HWND, const RGNDATA*) override {
@@ -118,6 +116,12 @@ private:
         for (const auto& [key, value] : list)
             config->SetValue(kConfigAlias, kConfigSection, key.c_str(), value.c_str());
         if (!config->Save(kConfigAlias, kConfigFile)) print("can't save the settings to config\\bootleg\\bootleg.ini");
+    }
+
+    void inject_incoming(const uint8_t* data, uint32_t size) override {
+        // The id is the header's low 9 bits; Ashita copies the packet.
+        core_->GetPacketManager()->AddIncomingPacket(uint16_t((data[0] | data[1] << 8) & 0x1FF), size,
+                                                     const_cast<uint8_t*>(data));
     }
 
     static constexpr const char* kConfigAlias = "bootleg";

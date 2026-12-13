@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/frame.h"
+#include "core/pin.h"
 #include "win/actors.h"
 #include "win/client.h"
 
@@ -35,6 +36,16 @@ public:
 
     // Sets the client's frame rate divisor to 2 (30 fps), or puts back what it was.
     bool set_30fps(bool on);
+
+    // The Vana'diel clock (seconds; core/pin.h), or nullopt when the client's clock wasn't found.
+    std::optional<uint32_t> clock() const;
+    // Holds the clock at `value`; called every frame while held. False, without writing, when something else (a
+    // zone-in) set the clock since the last call.
+    bool hold_clock(uint32_t value);
+    // Ends the hold: puts the clock back as it was, unless something else set it meanwhile.
+    void release_clock();
+    // The weather in effect, or nullopt when it wasn't found.
+    std::optional<WeatherState> weather() const;
 
     // `debug`: a status line; `debug trace PATH|off`: one line of raw client state per frame.
     std::vector<std::string> debug_lines();
@@ -67,6 +78,7 @@ private:
         bool timed = false;
     } timed_message_;
     std::optional<uint32_t> saved_divisor_;
+    std::optional<uint32_t> saved_clock_offset_, written_clock_offset_;
     ActorTracker actors_;
 
     std::ofstream trace_;

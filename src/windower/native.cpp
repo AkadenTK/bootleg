@@ -58,8 +58,15 @@ public:
         saved_ = settings_text_;
     }
 
+    // The addon injects these through Windower each frame (injections()), and at unload those left (stop()).
+    void inject_incoming(const uint8_t* data, uint32_t size) override {
+        std::lock_guard<std::mutex> lock(mu_);
+        injections_.emplace_back(reinterpret_cast<const char*>(data), size);
+    }
+
     std::mutex mu_;
     std::deque<std::string> chat_;
+    std::deque<std::string> injections_;
     std::deque<std::string> commands_;
     std::string data_dir_;
     std::string settings_text_;
@@ -211,17 +218,39 @@ int l_command(lua_State* L) {
     return 0;
 }
 
-// packet(incoming, id, data)
+// packet(incoming, id, data, injected) -> true when the client must not see it
 int l_packet(lua_State* L) {
     size_t size = 0;
     const bool incoming = lua_toboolean(L, 1) != 0;
     const auto id = uint16_t(luaL_checkinteger(L, 2));
     const char* data = luaL_checklstring(L, 3, &size);
+    const bool injected = lua_toboolean(L, 4) != 0;
     std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
-    if (g_bootleg && !g_stopping)
-        g_bootleg->packet(incoming, id, reinterpret_cast<const uint8_t*>(data), uint32_t(size));
-    return 0;
+    lua_pushboolean(
+        L,
+        g_bootleg && !g_stopping &&
+            g_bootleg->packet(incoming, id, reinterpret_cast<const uint8_t*>(data), uint32_t(size), injected));
+    return 1;
 }
+
+// Pushes { packets to inject into the client } and empties the queue.
+int push_injections(lua_State* L) {
+    std::deque<std::string> packets;
+    {
+        std::lock_guard<std::mutex> lock(g_host.mu_);
+        packets.swap(g_host.injections_);
+    }
+    lua_createtable(L, int(packets.size()), 0);
+    int i = 0;
+    for (const std::string& p : packets) {
+        lua_pushlstring(L, p.data(), p.size());
+        lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+}
+
+// injections() -> { packets for windower.packets.inject_incoming }
+int l_injections(lua_State* L) { return push_injections(L); }
 
 // messages() -> { lines for the chat log }
 int l_messages(lua_State* L) {
@@ -251,16 +280,18 @@ int l_saved_settings(lua_State* L) {
     return 1;
 }
 
-// stop(): before the addon unloads, and when the game quits. Puts the methods back, then tears the shared code down
-// on this thread (finishing a run's video first). Windower's game thread waits for the addon's unload to return, so
-// it presents no frame meanwhile and nothing else is using Direct3D or the client's memory: waiting for a Present
-// here would never end.
+// stop() -> { packets left to inject }: before the addon unloads, and when the game quits. Puts the methods back,
+// then tears the shared code down on this thread (finishing a run's video first). Windower's game thread waits for
+// the addon's unload to return, so it presents no frame meanwhile and nothing else is using Direct3D or the client's
+// memory: waiting for a Present here would never end. Tearing down ends a time and weather hold, whose weather
+// packet the addon injects.
 int l_stop(lua_State* L) {
-    (void)L;
     uninstall();
-    std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
-    g_bootleg.reset();
-    return 0;
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
+        g_bootleg.reset();
+    }
+    return push_injections(L);
 }
 
 const luaL_Reg kFunctions[] = {
@@ -271,6 +302,7 @@ const luaL_Reg kFunctions[] = {
     {"packet", l_packet},
     {"messages", l_messages},
     {"saved_settings", l_saved_settings},
+    {"injections", l_injections},
     {"stop", l_stop},
     {nullptr, nullptr},
 };

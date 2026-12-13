@@ -47,18 +47,29 @@ windower.register_event('addon command', function(...)
     native.command(table.concat({ ... }, ' '))
 end)
 
-windower.register_event('incoming chunk', function(id, original)
-    native.packet(true, id, original)
+-- Returning true keeps a packet from the client: a held weather keeps the server's weather packets out.
+windower.register_event('incoming chunk', function(id, original, _, injected)
+    if native.packet(true, id, original, injected) then
+        return true
+    end
 end)
 
-windower.register_event('outgoing chunk', function(id, original)
-    native.packet(false, id, original)
+windower.register_event('outgoing chunk', function(id, original, _, injected)
+    native.packet(false, id, original, injected)
 end)
+
+-- Packets bootleg hands the client (the held weather, and the server's put back).
+local function inject(packets)
+    for _, p in ipairs(packets) do
+        windower.packets.inject_incoming(p:byte(1) + (p:byte(2) % 2) * 256, p)
+    end
+end
 
 windower.register_event('prerender', function()
     if not started then
         start()
     end
+    inject(native.injections())
     for _, line in ipairs(native.messages()) do
         windower.add_to_chat(207, '[bootleg] ' .. line)
     end
@@ -73,5 +84,5 @@ windower.register_event('prerender', function()
 end)
 
 windower.register_event('unload', function()
-    native.stop()
+    inject(native.stop())
 end)

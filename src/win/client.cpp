@@ -145,6 +145,21 @@ bool find(Addresses& a, std::string& missing) {
     // The print-message opcode reads its message number through the operand reader: follow that call.
     if (uintptr_t p = one("operand reader", "6A 00 50 6A 00 6A 01 8B CE E8 ?? ?? ?? ?? 50 6A 01 E8"))
         a.operand = p + 0x0E + int32_t(u32_at(p + 0x0A));
+    // Optional, like the message file: the client's clock setter, `call earth_clock; mov ecx, [esp+4]; sub ecx, eax;
+    // mov al, 1; mov [offset], ecx; ret`, and the code that puts a weather packet's weather into effect.
+    if (const auto hits = scan(code, size, "E8 ?? ?? ?? ?? 8B 4C 24 04 2B C8 B0 01 89 0D ?? ?? ?? ?? C3");
+        hits.size() == 1) {
+        a.earth_clock = hits[0] + 5 + int32_t(u32_at(hits[0] + 1));
+        a.clock_offset = u32_at(hits[0] + 0x0F);
+    }
+    if (const auto hits = scan(code, size,
+                               "A1 ?? ?? ?? ?? 66 8B 0D ?? ?? ?? ?? 66 8B 15 ?? ?? ?? ?? A3 ?? ?? ?? ?? 8D 04 40 "
+                               "66 89 0D ?? ?? ?? ?? 8D 4C 24 04 66 89 15 ?? ?? ?? ??");
+        hits.size() == 1) {
+        a.weather_start = u32_at(hits[0] + 0x14);
+        a.weather = u32_at(hits[0] + 0x1E);
+        a.weather_transition = u32_at(hits[0] + 0x29);
+    }
     return missing.empty();
 }
 
