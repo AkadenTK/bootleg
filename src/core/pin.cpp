@@ -80,17 +80,19 @@ std::optional<WeatherState> read_weather_packet(const uint8_t* data, uint32_t si
 }
 
 bool PinGate::incoming(uint16_t id, const uint8_t* data, uint32_t size, bool injected) {
-    if (!active_) return false;
     if (id == kZoneInPacket && !injected) {
-        // The server's own time and weather for the new zone: let it in and end the hold.
-        zoned_ = true;
+        // The server's own time and weather for the new zone: let it in, and end a hold.
+        server_.reset();
+        zoned_ = active_;
         return false;
     }
-    if (id != kWeatherPacket || !pinned_ || zoned_) return false;
+    if (id != kWeatherPacket) return false;
     const std::optional<WeatherState> w = read_weather_packet(data, size);
-    if (injected) return !(w && *w == *pinned_); // bootleg's own passes; another addon's doesn't
-    if (w) server_ = w;
-    return true;
+    if (!injected && w) server_ = w;
+    if (!active_ || !pinned_ || zoned_) return false;
+    // bootleg's own passes; the server's and another addon's don't (a weather bootleg put back after a hold that
+    // arrives during the next is late, and is kept out too).
+    return !(injected && w && *w == *pinned_);
 }
 
 } // namespace bootleg

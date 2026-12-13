@@ -59,25 +59,46 @@ TEST(pin_gate_keeps_the_servers_weather_out) {
     PinGate gate;
     const WeatherPacket ours = weather_packet({0, 12, 0});
     const WeatherPacket server = weather_packet({1457630, 6, 8});
+    const WeatherState server_state{1457630, 6, 8};
     CHECK(!gate.incoming(kWeatherPacket, server.data(), 12, false)); // no hold: everything passes
+    CHECK(gate.server_weather() == std::optional<WeatherState>(server_state));
 
     gate.begin(WeatherState{0, 12, 0});
     CHECK(!gate.incoming(kWeatherPacket, ours.data(), 12, true)); // bootleg's own
-    CHECK(gate.incoming(kWeatherPacket, server.data(), 12, false));
-    CHECK(gate.server_weather() == std::optional<WeatherState>(WeatherState{1457630, 6, 8}));
-    CHECK(gate.incoming(kWeatherPacket, server.data(), 12, true)); // another addon's
-    CHECK(gate.server_weather() == std::optional<WeatherState>(WeatherState{1457630, 6, 8}));
+    CHECK(gate.server_weather() == std::optional<WeatherState>(server_state));
+    const WeatherPacket later = weather_packet({1457700, 14, 0});
+    CHECK(gate.incoming(kWeatherPacket, later.data(), 12, false));
+    CHECK(gate.server_weather() == std::optional<WeatherState>(WeatherState{1457700, 14, 0}));
+    CHECK(gate.incoming(kWeatherPacket, server.data(), 12, true)); // another addon's: kept out, not remembered
+    CHECK(gate.server_weather() == std::optional<WeatherState>(WeatherState{1457700, 14, 0}));
     CHECK(!gate.incoming(0x037, server.data(), 12, false));
 
-    // A zone-in passes and ends the hold's blocking.
+    // A zone-in passes, ends the hold's blocking and forgets the old zone's weather.
     CHECK(!gate.incoming(kZoneInPacket, server.data(), 12, false));
     CHECK(gate.zoned());
+    CHECK(!gate.server_weather());
     CHECK(!gate.incoming(kWeatherPacket, server.data(), 12, false));
 
     gate.end();
-    CHECK(!gate.active());
     CHECK(!gate.zoned());
-    CHECK(!gate.server_weather());
+    CHECK(gate.server_weather() == std::optional<WeatherState>(server_state)); // remembered across holds
+}
+
+TEST(pin_gate_a_late_put_back_doesnt_undo_the_next_hold) {
+    PinGate gate;
+    gate.begin(WeatherState{0, 6, 0});
+    gate.end();
+    gate.put_back({1457630, 2, 0}); // disarm: the server's clouds go back, but arm comes before the packet does
+    gate.begin(WeatherState{0, 12, 0});
+    const WeatherPacket back = weather_packet({1457630, 2, 0});
+    CHECK(gate.incoming(kWeatherPacket, back.data(), 12, true));
+    CHECK(gate.server_weather() == std::optional<WeatherState>(WeatherState{1457630, 2, 0}));
+}
+
+TEST(pin_gate_zone_in_outside_a_hold) {
+    PinGate gate;
+    CHECK(!gate.incoming(kZoneInPacket, nullptr, 0, false));
+    CHECK(!gate.zoned());
 }
 
 TEST(pin_gate_time_only_lets_weather_through) {
@@ -85,7 +106,6 @@ TEST(pin_gate_time_only_lets_weather_through) {
     gate.begin(std::nullopt);
     const WeatherPacket server = weather_packet({1457630, 6, 8});
     CHECK(!gate.incoming(kWeatherPacket, server.data(), 12, false));
-    CHECK(!gate.server_weather());
     CHECK(!gate.incoming(kZoneInPacket, server.data(), 12, false));
     CHECK(gate.zoned());
 }

@@ -162,7 +162,8 @@ Nothing is sent to the server, and other players see the server's time and weath
 held at `arm` and when it is released. On release the client goes back to the server's time, as the clock has kept
 running, and to the server's weather, the last one it sent during the hold included. Zoning releases the hold too:
 the new zone's time and weather come from the server, and the rest of the arming records under them (`arm` again to
-hold them again). Unloading bootleg releases it the same way. `status` shows what is being held. With both options
+hold them again). Unloading bootleg releases it as `disarm` does. The held weather reaches the client as a packet, a fraction of a
+second after `arm`, so a run whose pre-roll starts that early can show the server's weather on its first frames. `status` shows what is being held. With both options
 `off` (the default) bootleg doesn't touch the time or the weather.
 
 The client's time comes from the server only when it enters a zone, so `!addtime` on the server or a second client

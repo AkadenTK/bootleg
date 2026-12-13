@@ -74,15 +74,14 @@ private:
     // Holding the time and weather from arming to disarming (README.md, "Time and weather").
     void hold_begin();
     void hold_frame();
-    void hold_end(const std::string& why);
+    void hold_end(bool zoned);
     struct Hold {
         std::optional<int> time;    // the minute of the day held
         std::optional<int> weather; // the weather held
         uint32_t clock = 0;         // the clock value held
-        std::optional<WeatherState> weather_before; // the client's weather when the hold began
+        std::optional<WeatherState> weather_before; // the server's weather when the hold began
         bool active = false;
-        std::optional<int64_t> released_frame; // the first frame not held, when it ended while armed
-        std::string released_why;
+        std::optional<int64_t> zoned_frame; // a zone-in ended the hold: the first frame not held
     } hold_;
     std::mutex gate_mu_; // the packet hooks may call from another thread
     PinGate gate_;

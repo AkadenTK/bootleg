@@ -20,8 +20,7 @@ constexpr uint8_t kDikDown = 0xD0;
 // What was held of the time and weather during a run.
 struct PinMeta {
     std::optional<int> time, weather;
-    std::optional<int64_t> until_frame; // released during the run: the first frame not held
-    std::string why;
+    std::optional<int64_t> until_frame; // a zone-in ended the hold during the run: the first frame not held
 };
 
 struct RunMeta {
@@ -71,7 +70,7 @@ std::string make_run_json(const RunMeta& m, const RunSummary& s, const std::stri
         else j.key("time").null();
         if (m.pin->weather) j.field("weather", weather_text(*m.pin->weather));
         else j.key("weather").null();
-        if (m.pin->until_frame) j.field("until_frame", *m.pin->until_frame).field("released", m.pin->why);
+        if (m.pin->until_frame) j.field("until_frame", *m.pin->until_frame).field("released", "zone");
         j.end_object();
     } else {
         j.key("pin").null();
@@ -302,7 +301,7 @@ void Bootleg::disarm() {
     if (!session_.armed()) return;
     capture_.drain(*encoder_);
     session_.disarm(); // finishes a run in progress and queues its export
-    hold_end("disarm");
+    hold_end(false);
     audio_.stop();
     encoder_->finish_input();
     retired_.push_back(std::move(encoder_));
@@ -428,7 +427,14 @@ void Bootleg::hold_begin() {
         }
     }
     if (s.weather) {
-        if ((hold_.weather_before = game_.weather())) hold_.weather = s.weather;
+        // The server's weather as far as bootleg has seen it, else what the client shows (bootleg loaded after the
+        // last zone-in and no weather packet since).
+        {
+            std::lock_guard<std::mutex> lock(gate_mu_);
+            hold_.weather_before = gate_.server_weather();
+        }
+        if (!hold_.weather_before) hold_.weather_before = game_.weather();
+        if (hold_.weather_before) hold_.weather = s.weather;
         else host_.print("can't hold the weather: the client's weather was not found");
     }
     if (!hold_.time && !hold_.weather) return;
@@ -457,27 +463,29 @@ void Bootleg::hold_frame() {
         zoned = gate_.zoned();
     }
     // A zone-in sets the clock, so a clock that changed under the hold is a zone-in too.
-    if (zoned || (hold_.time && !game_.hold_clock(hold_.clock))) hold_end("zone");
+    if (zoned || (hold_.time && !game_.hold_clock(hold_.clock))) hold_end(true);
 }
 
-void Bootleg::hold_end(const std::string& why) {
+void Bootleg::hold_end(bool zoned) {
     if (!hold_.active) return;
-    std::optional<WeatherState> server;
+    std::optional<WeatherState> back;
     {
         std::lock_guard<std::mutex> lock(gate_mu_);
-        server = gate_.server_weather();
         gate_.end();
+        // After a zone-in the client has the new zone's weather from the server; otherwise put back the server's last.
+        if (hold_.weather && !zoned) {
+            back = gate_.server_weather() ? *gate_.server_weather() : *hold_.weather_before;
+            gate_.put_back(*back);
+        }
     }
     if (hold_.time) game_.release_clock();
-    // After a zone-in the client has the new zone's weather from the server; otherwise put back the server's last.
-    if (hold_.weather && why != "zone") {
-        const WeatherPacket p = weather_packet(server ? *server : *hold_.weather_before);
+    if (back) {
+        const WeatherPacket p = weather_packet(*back);
         host_.inject_incoming(p.data(), uint32_t(p.size()));
     }
     hold_.active = false;
-    hold_.released_frame = session_.frames();
-    hold_.released_why = why;
-    host_.print("time and weather released (" + why + "): the server's again");
+    if (zoned) hold_.zoned_frame = session_.frames();
+    host_.print(std::string("time and weather released (") + (zoned ? "zone" : "disarm") + "): the server's again");
 }
 
 void Bootleg::measure_tick(int64_t now) {
@@ -523,12 +531,9 @@ void Bootleg::run_finished(const RunSummary& summary) {
     timeline_.close();
     RunMeta meta{impl_, std::nullopt, run_settings(), capture_.width(), capture_.height(), "none", ""};
     // The hold began before the run's first frame (at arming); it covers the run unless it ended before that frame.
-    if ((hold_.time || hold_.weather) && !(hold_.released_frame && *hold_.released_frame <= summary.first_frame)) {
-        meta.pin = PinMeta{hold_.time, hold_.weather, std::nullopt, ""};
-        if (hold_.released_frame && *hold_.released_frame <= summary.last_frame) {
-            meta.pin->until_frame = hold_.released_frame;
-            meta.pin->why = hold_.released_why;
-        }
+    if ((hold_.time || hold_.weather) && !(hold_.zoned_frame && *hold_.zoned_frame <= summary.first_frame)) {
+        meta.pin = PinMeta{hold_.time, hold_.weather, std::nullopt};
+        if (hold_.zoned_frame && *hold_.zoned_frame <= summary.last_frame) meta.pin->until_frame = hold_.zoned_frame;
     }
     const std::string dir = run_dir_;
     // The run's audio: the game's output from the run's first frame for as long as the video lasts.

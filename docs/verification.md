@@ -218,7 +218,8 @@ icon on the compass, and the packet log. Every run passed `tools/check_run.py` w
 | Ashita v4 | `time off`, `weather off` | Run of 1181 frames, `"pin": null`, no hold line in the chat; armed, the second client's `!setweather snow` reached the client and the clock ran. |
 | Ashita v4 | `time 03:00` only; `weather gloom` only | Time-only: 03:00 held, the server's rain let through. Weather-only: gloom held against the server's wind, the clock ran (18:45, 18:47). |
 | Ashita v4 | `/unload bootleg` while holding gloom | The client showed the server's wind after the unload. |
-| Windower 4 | `time 21:00`, `weather snow`, armed in Bastok Markets; another client set rain, then fog | Held 21:00 and snow through both. `disarm`: 02:22 and rain, as the other client showed. `//lua unload bootleg` while holding: the server's weather (clouds) and the running clock back after the unload. |
+| Windower 4 | `time 21:00`, `weather snow`, armed in Bastok Markets; another client set rain | Held 21:00 and snow. `disarm`: 02:22 and rain, as the other client showed. |
+| Windower 4 | Armed again with the same hold; another client set fog; `//lua unload bootleg` while holding | Held 21:00 and snow against the fog. After the unload: the running clock (03:22) and clouds, which the other client showed too (the server's weather had changed again by then). |
 
 Before the Windower fix in this change, arming with a weather held froze the Windower client: the injected weather
 packet came back through the addon's packet handler from inside the stamp's EndScene while the render thread held

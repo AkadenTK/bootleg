@@ -44,23 +44,24 @@ WeatherPacket weather_packet(const WeatherState& w);
 std::optional<WeatherState> read_weather_packet(const uint8_t* data, uint32_t size);
 
 // ---- The hold's packet gate ----
-// While weather is held, every weather packet but bootleg's own is kept from the client; the last one the server
-// sent is kept so its weather can be put back when the hold ends. A zone-in carries the server's time and weather,
-// and ends the hold.
+// While weather is held, every weather packet but bootleg's own is kept from the client. A zone-in carries the
+// server's time and weather, and ends the hold. Whether holding or not, the gate remembers the server's weather in
+// this zone, as far as it has seen it, so it can be put back when a hold ends.
 class PinGate {
 public:
     // Starts a hold of the time, the weather or both; `weather` is the weather held, if it is.
-    void begin(std::optional<WeatherState> weather) { *this = PinGate(), active_ = true, pinned_ = weather; }
-    void end() { *this = PinGate(); }
-    bool active() const { return active_; }
+    void begin(std::optional<WeatherState> weather) { active_ = true, pinned_ = weather, zoned_ = false; }
+    void end() { active_ = false, pinned_.reset(), zoned_ = false; }
 
     // An incoming packet, before the client sees it. True when the client must not see it.
     bool incoming(uint16_t id, const uint8_t* data, uint32_t size, bool injected);
 
     // A zone-in arrived during the hold.
     bool zoned() const { return zoned_; }
-    // The last weather the server sent during the hold.
+    // The server's weather in this zone: the last weather packet it sent since the last zone-in, or what bootleg
+    // put back at the end of a hold. Unknown after a zone-in, until a weather packet comes.
     const std::optional<WeatherState>& server_weather() const { return server_; }
+    void put_back(const WeatherState& w) { server_ = w; }
 
 private:
     bool active_ = false;
