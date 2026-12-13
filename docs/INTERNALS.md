@@ -260,7 +260,9 @@ The weather in effect: signature `A1 ?? ?? ?? ?? 66 8B 0D ?? ?? ?? ?? 66 8B 15 ?
 u16 length, the 0x057 fields. bootleg reads them when a hold begins, so it can give the client back its weather even
 when it hasn't seen a weather packet since loading. The compass's weather icon reads the same u16.
 
-Both signatures are optional: without them `time` or `weather` says it can't hold them, and nothing else changes.
+Both signatures are optional. Without the clock, `time` says at `arm` that it can't be held. Without the weather,
+`weather` can still be held when bootleg has seen a weather packet since the last zone-in, and says it can't
+otherwise. Nothing else changes.
 
 ## Input
 
@@ -329,7 +331,8 @@ render thread holds while presenting. The shared code (`win/host.h`) is created 
 first Present with the device it was called with. When the addon unloads (also when the game quits), `stop()` puts the
 methods back and destroys the shared code on the Lua thread: Windower's game thread waits for an addon's unload to
 return, so it draws no frame meanwhile and a wait there for the render thread would never end. A lock keeps the hooks
-and the unload from using the shared code at the same time.
+and the unload from using the shared code at the same time; the packet function, which runs on the Lua thread like
+the unload, goes without it (above).
 
 ## Sources
 

@@ -300,6 +300,7 @@ void Bootleg::arm() {
 void Bootleg::disarm() {
     if (!session_.armed()) return;
     capture_.drain(*encoder_);
+    hold_frame(); // a zone-in since the last frame ends the hold first, for the run's metadata
     session_.disarm(); // finishes a run in progress and queues its export
     hold_end(false);
     audio_.stop();
@@ -471,6 +472,7 @@ void Bootleg::hold_end(bool zoned) {
     std::optional<WeatherState> back;
     {
         std::lock_guard<std::mutex> lock(gate_mu_);
+        zoned = zoned || gate_.zoned();
         gate_.end();
         // After a zone-in the client has the new zone's weather from the server; otherwise put back the server's last.
         if (hold_.weather && !zoned) {
@@ -485,7 +487,11 @@ void Bootleg::hold_end(bool zoned) {
     }
     hold_.active = false;
     if (zoned) hold_.zoned_frame = session_.frames();
-    host_.print(std::string("time and weather released (") + (zoned ? "zone" : "disarm") + "): the server's again");
+    host_.print("released the " +
+                std::string(hold_.time && hold_.weather ? "time and weather"
+                                : hold_.time            ? "time"
+                                                        : "weather") +
+                (zoned ? " at the zone change" : "") + ": the server's again");
 }
 
 void Bootleg::measure_tick(int64_t now) {

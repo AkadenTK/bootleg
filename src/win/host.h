@@ -79,7 +79,8 @@ private:
         std::optional<int> time;    // the minute of the day held
         std::optional<int> weather; // the weather held
         uint32_t clock = 0;         // the clock value held
-        std::optional<WeatherState> weather_before; // the server's weather when the hold began
+        // The server's weather when the hold began, or the client's when bootleg hadn't seen the server's.
+        std::optional<WeatherState> weather_before;
         bool active = false;
         std::optional<int64_t> zoned_frame; // a zone-in ended the hold: the first frame not held
     } hold_;

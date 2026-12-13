@@ -74,7 +74,7 @@ public:
 };
 
 Host g_host;
-// Held while the shared code is used, created or destroyed. Recursive: the stamp's own BeginScene, drawn during
+// Held while the shared code is used (packets aside, below), created or destroyed. Recursive: the stamp's own BeginScene, drawn during
 // Present, comes back through hook_begin_scene on the same thread.
 std::recursive_mutex g_bootleg_mu;
 std::unique_ptr<bootleg::win::Bootleg> g_bootleg; // created on the first Present, on the render thread
@@ -239,8 +239,8 @@ int l_packet(lua_State* L) {
     return 1;
 }
 
-// Pushes { packets to inject into the client } and empties the queue.
-int push_injections(lua_State* L) {
+// injections() -> { packets for windower.packets.inject_incoming }, emptying the queue
+int l_injections(lua_State* L) {
     std::deque<std::string> packets;
     {
         std::lock_guard<std::mutex> lock(g_host.mu_);
@@ -254,9 +254,6 @@ int push_injections(lua_State* L) {
     }
     return 1;
 }
-
-// injections() -> { packets for windower.packets.inject_incoming }
-int l_injections(lua_State* L) { return push_injections(L); }
 
 // messages() -> { lines for the chat log }
 int l_messages(lua_State* L) {
@@ -298,7 +295,7 @@ int l_stop(lua_State* L) {
         g_packet_sink = nullptr;
         g_bootleg.reset();
     }
-    return push_injections(L);
+    return l_injections(L);
 }
 
 const luaL_Reg kFunctions[] = {
