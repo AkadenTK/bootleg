@@ -109,6 +109,8 @@ unloaded. A value bootleg can't read is reported in the chat log and the default
 | `qp` | 0 to 51 | `6` | Quantizer for `near` video: lower is closer to the source and bigger. 0 is lossless H.264. Ignored for `lossless`. |
 | `audio` | `on`, `off` | `on` | Capture the game's sound into `audio.flac`. |
 | `timeline` | `on`, `off` | `on` | Write `timeline.jsonl`, the per-frame metadata. With `off` a run has only the video, audio and `run.json`; see "Output". |
+| `time` | `HH:MM` or `HH` (Vana'diel, `00:00` to `23:59`), `off` | `off` | The Vana'diel time the client shows from `arm` to `disarm`, standing still. `off`: the server's time. See "Time and weather". |
+| `weather` | a weather's name or number, `off` | `off` | The weather the client shows from `arm` to `disarm`. Names: `none`, `sunshine`, `clouds`, `fog`, `hot_spell`, `heat_wave`, `rain`, `squall`, `dust_storm`, `sand_storm`, `wind`, `gales`, `snow`, `blizzards`, `thunder`, `thunderstorms`, `auroras`, `stellar_glare`, `gloom`, `darkness` (numbers 0 to 19 in that order). `off`: the server's weather. |
 
 `mode`, `hold` and `stamp` take effect at once. The others are read when you arm; changing them while armed takes
 effect at the next `arm` (the chat line says so).
@@ -153,6 +155,20 @@ to the video, cut to the run's first frame and the video's length. `run.json` na
 audio can't be captured, `run.json` says `"audio": "none"` (with the reason, when there is one), and the video's
 timestamps still let audio recorded elsewhere be aligned.
 
+**Time and weather.** With `time` or `weather` set, `arm` puts the client on that Vana'diel time and weather, so a
+scene is recorded under them without GM commands on the server, and holds them until `disarm`: the clock stands still
+at the time given (in the same Vana'diel day), and weather updates the server sends meanwhile are kept from the client.
+Nothing is sent to the server, and other players see the server's time and weather as usual. The chat log says what is
+held at `arm` and when it is released. On release the client goes back to the server's time, as the clock has kept
+running, and to the server's weather, the last one it sent during the hold included. Zoning releases the hold too:
+the new zone's time and weather come from the server, and the rest of the arming records under them (`arm` again to
+hold them again). Unloading bootleg releases it the same way. `status` shows what is being held. With both options
+`off` (the default) bootleg doesn't touch the time or the weather.
+
+The client's time comes from the server only when it enters a zone, so `!addtime` on the server or a second client
+changing the time doesn't reach a client already in the zone, held or not; a weather change does reach it unless the
+weather is held.
+
 ## Output
 
 `timeline.jsonl` starts with a header line, then has one row per frame, as the spec's "Timeline" section describes.
@@ -169,6 +185,7 @@ the video's frame index is `frame - first_frame`.
 | `first_frame`, `frame_count` | Frame number of the run's first frame (counted from arming) and the number of frames. |
 | `events` | Each event of the run: `id`, `actor` (the server id of the entity that owns it), `begin_frame`, and `end_frame` with `why` (`finished`, `server`, `player`) once it ended. |
 | `settings` | The options the run was recorded with: `mode`, `hold`, `stamp`, `pre`, `post`, `grace`, `video`, `qp`, `audio`, `timeline`, and `choices` (the answers given this session). |
+| `pin` | The Vana'diel time and weather held during the run: `{"time": "18:00", "weather": "rain"}`, with `null` for the one not held; `null` when neither was. If the hold ended during the run (a zone change), `until_frame` is the first frame recorded without it and `released` says why (`zone`). |
 | `audio`, `audio_file`, `audio_offset_ms` | The audio source (`game output, 48000 Hz, 2 channels`), its file and offset; or `"audio": "none"` and a null offset. |
 | `late_frames` | Frames whose update advanced the game by more than two 60 Hz frames (the frame took longer than 1/30 s). |
 | `wrong_frames` | Frames known to be wrong, with the reason (a frame that could not be read back is written black). |

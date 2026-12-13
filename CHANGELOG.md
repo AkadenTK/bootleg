@@ -5,6 +5,17 @@ versions follow [Semantic Versioning](https://semver.org/) as described in [`doc
 
 ## [Unreleased]
 
+### Added
+
+- `time HH:MM` and `weather NAME` hold the client's Vana'diel time and weather from `arm` to `disarm`, so a scene is
+  recorded under chosen conditions without GM commands on the server. The server's weather updates are kept from the
+  client meanwhile; zoning, `disarm` and unloading give the server's time and weather back. `run.json` names what was
+  held (`pin`). Both are `off` by default, which leaves the time and weather alone.
+
+### Fixed
+
+- Windower: a packet another addon injected while bootleg drew its stamp could freeze the client.
+
 Planned for 0.9.0: recording at 60 fps (an `fps 30|60` option), once it has been checked in game. It needs the
 frame-counted values (`hold`, the forced press, the retry, `late_frames`) counted in game ticks and a spec change.
 
