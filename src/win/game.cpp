@@ -212,6 +212,35 @@ bool Game::set_30fps(bool on) {
     return true;
 }
 
+std::optional<uint32_t> Game::clock() const {
+    if (!a_.earth_clock || !a_.clock_offset) return std::nullopt;
+    return reinterpret_cast<uint32_t(__cdecl*)()>(a_.earth_clock)() + read<uint32_t>(a_.clock_offset);
+}
+
+bool Game::hold_clock(uint32_t value) {
+    if (!a_.earth_clock || !a_.clock_offset) return false;
+    uint32_t* offset = reinterpret_cast<uint32_t*>(a_.clock_offset);
+    if (written_clock_offset_ && *offset != *written_clock_offset_) return false;
+    if (!saved_clock_offset_) saved_clock_offset_ = *offset;
+    *offset = value - reinterpret_cast<uint32_t(__cdecl*)()>(a_.earth_clock)();
+    written_clock_offset_ = *offset;
+    return true;
+}
+
+void Game::release_clock() {
+    uint32_t* offset = reinterpret_cast<uint32_t*>(a_.clock_offset);
+    if (saved_clock_offset_ && written_clock_offset_ && *offset == *written_clock_offset_)
+        *offset = *saved_clock_offset_;
+    saved_clock_offset_.reset();
+    written_clock_offset_.reset();
+}
+
+std::optional<WeatherState> Game::weather() const {
+    if (!a_.weather) return std::nullopt;
+    return WeatherState{read<uint32_t>(a_.weather_start), read<uint16_t>(a_.weather),
+                        read<uint16_t>(a_.weather_transition)};
+}
+
 std::vector<std::string> Game::debug_lines() {
     if (!ready_) return {"client not recognised"};
     const uintptr_t t = timing();
@@ -223,8 +252,12 @@ std::vector<std::string> Game::debug_lines() {
         .field("event", int(read<uint16_t>(a_.event_id)))
         .field("mess", int(read<uint8_t>(a_.mess_open)))
         .field("query", int(read<uint8_t>(a_.query_open)))
-        .field("timed_text", a_.event_messages != 0)
-        .end_object();
+        .field("timed_text", a_.event_messages != 0);
+    if (const std::optional<uint32_t> c = clock()) j.field("clock", clock_text(minute_of_day(*c)));
+    else j.key("clock").null();
+    if (const std::optional<WeatherState> w = weather()) j.field("weather", weather_text(w->weather));
+    else j.key("weather").null();
+    j.end_object();
     return {j.take()};
 }
 

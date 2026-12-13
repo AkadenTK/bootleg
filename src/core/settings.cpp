@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <sstream>
 
+#include "core/pin.h"
+
 namespace bootleg {
 namespace {
 
@@ -127,6 +129,18 @@ bool apply_setting(Settings& s, std::string_view key_in, std::string_view value_
         if (v == "near" || v == "near-lossless") s.lossless = false;
         else if (v == "lossless") s.lossless = true;
         else return error = "video is near (near-lossless H.264) or lossless (FFV1)", false;
+    } else if (key == "time") {
+        int minute = 0;
+        if (lower(value) == "off") s.time.reset();
+        else if (parse_clock(value, minute)) s.time = minute;
+        else return error = "time is a Vana'diel time HH:MM or HH (00:00 to 23:59), or off", false;
+    } else if (key == "weather") {
+        int weather = 0;
+        if (lower(value) == "off") s.weather.reset();
+        else if (parse_weather(value, weather)) s.weather = weather;
+        else
+            return error = "weather is a weather's name (rain, snow, dust_storm, ...) or number (0 to 19), or off",
+                   false;
     } else if (key == "qp") {
         if (!parse_int(value, 0, 51, s.qp)) return error = "qp is a whole number from 0 (best) to 51 (smallest)", false;
     } else {
@@ -136,8 +150,8 @@ bool apply_setting(Settings& s, std::string_view key_in, std::string_view value_
 }
 
 const std::vector<std::string>& saved_keys() {
-    static const std::vector<std::string> keys = {"mode", "hold",   "stamp", "pre", "post",  "grace",
-                                                  "out",  "ffmpeg", "video", "qp",  "audio", "timeline"};
+    static const std::vector<std::string> keys = {"mode",   "hold",  "stamp", "pre",   "post",     "grace", "out",
+                                                  "ffmpeg", "video", "qp",    "audio", "timeline", "time",  "weather"};
     return keys;
 }
 
@@ -155,6 +169,8 @@ std::string setting_text(const Settings& s, std::string_view key) {
     if (key == "ffmpeg") return s.ffmpeg;
     if (key == "video") return s.lossless ? "lossless" : "near";
     if (key == "qp") return std::to_string(s.qp);
+    if (key == "time") return s.time ? clock_text(*s.time) : "off";
+    if (key == "weather") return s.weather ? weather_text(*s.weather) : "off";
     return {};
 }
 
@@ -233,7 +249,7 @@ bool parse_command(std::string_view line, Command& out, std::string& error) {
 std::string help_text() {
     return "arm | disarm | status | choose N | choices 2,1|none | mode gated|hold N|manual | hold N | stamp on|off | "
            "pre S | post S | grace S | out DIR | ffmpeg PATH | video near|lossless | qp N | audio on|off | "
-           "timeline on|off | measure S | debug [trace [FILE]|trace off]";
+           "timeline on|off | time HH:MM|off | weather NAME|off | measure S | debug [trace [FILE]|trace off]";
 }
 
 } // namespace bootleg

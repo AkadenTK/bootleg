@@ -85,7 +85,7 @@ event's end. `pre` and `post` default to 2 s.
 | `video.mkv` | Every frame a keyframe. By default near-lossless H.264 (all-intra, QP 6, yuv444p where the encoder allows it); a setting switches to lossless (FFV1, or H.264 lossless with keyint 1). Lossless 1080p runs about 50 MB/s. One video frame per presented frame, at the back buffer's size. Container timestamps are present times relative to the run's first frame. |
 | audio | The client's own audio in sync, muxed into `video.mkv` or written as `audio.flac` next to it. An implementation that cannot capture audio records that in `run.json` (`"audio": "none"`). The present times let a tool add audio recorded elsewhere. |
 | `timeline.jsonl` | One JSON object per line: a header, then one row per frame (below). |
-| `run.json` | Written at the end: implementation name and version, spec version, back buffer size, `first_frame`, frame count, events in the run, settings used, audio source and its measured offset, and any frames the implementation knows are wrong or late. |
+| `run.json` | Written at the end: implementation name and version, spec version, back buffer size, `first_frame`, frame count, events in the run, settings used, the Vana'diel time and weather the implementation held during the run (if any), audio source and its measured offset, and any frames the implementation knows are wrong or late. |
 
 Encoding may happen in an external program (`ffmpeg`, path set by the user). Implementations must not change frame
 pacing by reading frames back: read back asynchronously, and report in their verification document the present

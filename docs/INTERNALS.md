@@ -12,7 +12,8 @@ follow events instead of reading the wrong memory.
 
 - `src/core/`: plain C++, no Windows. Settings and commands, the gate and the press logic (`gate.cpp`), when an actor counts as turning
   (`turn.cpp`), timed text and the message-file lookup (`text.cpp`), the stamp,
-  timeline rows, runs (`recorder.cpp`), the per-frame glue (`session.cpp`), and Matroska writing, indexing and remuxing
+  timeline rows, runs (`recorder.cpp`), the per-frame glue (`session.cpp`), the Vana'diel clock arithmetic, the weather
+  packet and the gate that keeps the server's weather out while it is held (`pin.cpp`), and Matroska writing, indexing and remuxing
   (`mkv.cpp`). Unit-tested on the build host (`tools/build.sh test`).
 - `src/win/`: Windows and client code shared by both hosts. `host.cpp` is the per-frame pipeline and commands;
   `game.cpp` builds each frame's observation; `actors.cpp` follows event actors; `client.cpp` finds addresses and
@@ -233,6 +234,36 @@ and checked against the video.
 **Camera.** The camera is read from Direct3D rather than client memory: the view transform the game last set
 (`GetTransform(D3DTS_VIEW)` at Present) changes between frames while the camera moves.
 
+## Time and weather
+
+What the client gets from the server, seen in LSB's packets and the client's handlers:
+
+- **Weather**, packet 0x057 (12 bytes): +0x04 u32 when the change starts, +0x08 u16 the weather (0-19, LSB's
+  `xi.weather` order), +0x0A u16 how long the change takes. The handler (`mov eax, [esp+0xC]; mov ecx, [eax+4]`...)
+  copies the three into pending globals and sets a flag; the next update puts them into effect. A start of 0 and a
+  length of 0 change the weather at once. The zone-in packet 0x00A carries two weathers (u16 at +0x68 and +0x6A, starts at +0x6C
+  and +0x70, lengths at +0x74 and +0x76); bootleg doesn't change it.
+- **Time**: only the zone-in packet 0x00A sets it: +0x38 the server's Earth time (Unix seconds), +0x3C its Vana'diel
+  clock, both in seconds; the handler stores clock - Earth as the client's clock offset. Re-injecting a 0x00A outside
+  a zone change doesn't touch the clock (nor does packet 0x037's time at +0x40, which the client doesn't use), and the
+  server sends nothing when its own clock moves (`!addtime`): a client keeps the time it was given at its last zone-in.
+
+The clock: the client's Vana'diel clock is its Earth clock plus that offset. Signature `E8 ?? ?? ?? ?? 8B 4C 24 04 2B C8
+B0 01 89 0D [offset] C3` is the clock setter (`offset = value - earth()`); its call is the Earth clock function (no
+arguments, seconds). The clock counts seconds; a Vana'diel day is 3456 of them (an hour 144, a minute 2.4), and the
+minute of the day is `clock % 3456 / 2.4`. Checked against the game's own clock on the compass and LSB's `!time`.
+bootleg holds the time by writing `offset = held - earth()` every frame; a zone-in in between changes the offset to
+something else, which ends the hold.
+
+The weather in effect: signature `A1 ?? ?? ?? ?? 66 8B 0D ?? ?? ?? ?? 66 8B 15 ?? ?? ?? ?? A3 [start] 8D 04 40 66 89 0D
+[weather] 8D 4C 24 04 66 89 15 [length]` is where the pending weather is put into effect: u32 start, u16 weather,
+u16 length, the 0x057 fields. bootleg reads them when a hold begins, so it can give the client back its weather even
+when it hasn't seen a weather packet since loading. The compass's weather icon reads the same u16.
+
+Both signatures are optional. Without the clock, `time` says at `arm` that it can't be held. Without the weather,
+`weather` can still be held when bootleg has seen a weather packet since the last zone-in, and says it can't
+otherwise. Nothing else changes.
+
 ## Input
 
 Ashita's keyboard `GetDeviceState` callback lets bootleg set a key down in the state the game is about to read. The
@@ -293,11 +324,15 @@ the device is at wrapper +8 (under Ashita that is Ashita's wrapper of it). The m
 BeginScene (34) in that device's method table. Creating a throwaway device of our own instead makes Windower's hook
 fail the process (0xC0000409), so it doesn't. The keyboard: a throwaway DirectInput 8 keyboard of our own gives the
 method table every keyboard shares; GetDeviceState (9) is replaced, and only 256-byte reads (the keyboard's) are
-touched. The addon retries starting each frame until the device exists. The shared code (`win/host.h`) is created on the
+touched. The addon retries starting each frame until the device exists.
+Windower hands an injected incoming packet to the addon's `incoming chunk` handler from inside a BeginScene/EndScene
+pair (the stamp's included) and waits for the handler, so the module's packet function doesn't take the lock the
+render thread holds while presenting. The shared code (`win/host.h`) is created on the
 first Present with the device it was called with. When the addon unloads (also when the game quits), `stop()` puts the
 methods back and destroys the shared code on the Lua thread: Windower's game thread waits for an addon's unload to
 return, so it draws no frame meanwhile and a wait there for the render thread would never end. A lock keeps the hooks
-and the unload from using the shared code at the same time.
+and the unload from using the shared code at the same time; the packet function, which runs on the Lua thread like
+the unload, goes without it (above).
 
 ## Sources
 

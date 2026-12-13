@@ -14,6 +14,7 @@ add_library(bootleg_core STATIC
   src/core/gate.cpp
   src/core/json.cpp
   src/core/mkv.cpp
+  src/core/pin.cpp
   src/core/recorder.cpp
   src/core/session.cpp
   src/core/settings.cpp
@@ -28,7 +29,7 @@ configure_file(src/version.h.in ${CMAKE_BINARY_DIR}/generated/bootleg_version.h 
 if(BOOTLEG_HOST_TESTS)
   enable_testing()
   add_executable(core_tests tests/main.cpp tests/gate_tests.cpp tests/stamp_tests.cpp tests/recorder_tests.cpp
-                 tests/settings_tests.cpp tests/mkv_tests.cpp tests/text_tests.cpp tests/turn_tests.cpp)
+                 tests/settings_tests.cpp tests/mkv_tests.cpp tests/pin_tests.cpp tests/text_tests.cpp tests/turn_tests.cpp)
   target_link_libraries(core_tests bootleg_core)
   add_test(NAME core_tests COMMAND core_tests)
   return()

@@ -108,6 +108,12 @@ struct Addresses {
     uintptr_t operand = 0;      // reads an opcode operand, resolving work variables
     uintptr_t code = 0;         // reads a 4-byte opcode operand
     uintptr_t dx = 0; // pointer to the client's Direct3D wrapper; its +8 is the device the client presents with
+    // Optional: without them time and weather can't be held (README.md, "Time and weather").
+    uintptr_t earth_clock = 0;  // function returning the client's Earth clock (seconds)
+    uintptr_t clock_offset = 0; // u32 added to the Earth clock to make the Vana'diel clock
+    uintptr_t weather = 0;      // u16 the weather in effect
+    uintptr_t weather_start = 0;      // u32 when it started, as the weather packet gives it
+    uintptr_t weather_transition = 0; // u16 how long it took, as the weather packet gives it
 };
 
 // The Direct3D 8 device the client renders with (the host's wrapper of it, when the host wraps it), or 0.

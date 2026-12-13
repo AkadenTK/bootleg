@@ -5,6 +5,7 @@ EXPORTS
     luaL_checkinteger
     lua_toboolean
     lua_pushstring
+    lua_pushlstring
     lua_pushboolean
     lua_pushnil
     lua_createtable
