@@ -188,7 +188,7 @@ void uninstall() {
 
 // ---- Lua functions ----
 
-// version() -> "0.8.1", the release this module was built as
+// version() -> "0.8.2", the release this module was built as
 int l_version(lua_State* L) {
     lua_pushstring(L, BOOTLEG_VERSION);
     return 1;
