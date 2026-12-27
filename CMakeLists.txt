@@ -29,7 +29,8 @@ configure_file(src/version.h.in ${CMAKE_BINARY_DIR}/generated/bootleg_version.h 
 if(BOOTLEG_HOST_TESTS)
   enable_testing()
   add_executable(core_tests tests/main.cpp tests/gate_tests.cpp tests/stamp_tests.cpp tests/recorder_tests.cpp
-                 tests/settings_tests.cpp tests/mkv_tests.cpp tests/pin_tests.cpp tests/text_tests.cpp tests/turn_tests.cpp)
+                 tests/settings_tests.cpp tests/mkv_tests.cpp tests/pin_tests.cpp tests/text_tests.cpp tests/turn_tests.cpp
+                 tests/method_hook_tests.cpp)
   target_link_libraries(core_tests bootleg_core)
   add_test(NAME core_tests COMMAND core_tests)
   return()
@@ -93,3 +94,9 @@ bootleg_version_resource(bootleg_windower bootleg_native.dll "bootleg for Window
 target_link_libraries(bootleg_windower PRIVATE bootleg_win "${ASHITA_SDK}/d3d8/lib/d3d8.lib"
   "${ASHITA_SDK}/d3d8/lib/dinput8.lib" "${ASHITA_SDK}/d3d8/lib/dxguid.lib" ${CMAKE_BINARY_DIR}/luacore.lib
   user32 gdi32 ole32)
+
+# The test addon that hooks Direct3D next to bootleg (tests/windower/drawtest, docs/verification.md). Not packaged.
+add_library(drawtest SHARED tests/windower/drawtest/drawtest.cpp)
+set_target_properties(drawtest PROPERTIES OUTPUT_NAME drawtest_native)
+add_dependencies(drawtest luacore_lib)
+target_link_libraries(drawtest PRIVATE bootleg_win ${CMAKE_BINARY_DIR}/luacore.lib)

@@ -224,3 +224,23 @@ icon on the compass, and the packet log. Every run passed `tools/check_run.py` w
 Before the Windower fix in this change, arming with a weather held froze the Windower client: the injected weather
 packet came back through the addon's packet handler from inside the stamp's EndScene while the render thread held
 bootleg's lock.
+
+## Reloading next to another addon that hooks Direct3D
+
+Run on 2026-12-26 on Windower 4 against an LSB server, the retail client under Wine at 1920x1080 on a
+software-rendered display. The other addon is `tests/windower/drawtest`, which hooks Present and BeginScene like
+bootleg, draws a green bar from its Present, and counts its calls (`//drawtest`). `tools/build.sh` builds
+`drawtest_native.dll` into `build/win/`; copy it and `drawtest.lua` to `Windower\addons\drawtest\`. The hooks' logic is
+also unit-tested without the game (`tests/method_hook_tests.cpp`); that is the only test of another addon hooking the
+keyboard.
+
+| Build | Action | Result |
+|---|---|---|
+| 0.8.1 | bootleg, then drawtest loaded; `//lua reload bootleg` | drawtest's bar disappears and its count stops at 351 frames. |
+| fixed | The same, then three more reloads in a row | The bar stays and the count goes on; bootleg answers `status`. |
+| fixed | `//lua unload bootleg`, then `//lua load bootleg` | drawtest draws throughout; bootleg arms and draws its stamp; 34.0 ms frames as before. |
+| fixed | `//lua unload bootleg` while armed, `//lua unload drawtest`, `//lua load bootleg` | The game keeps drawing; bootleg works. |
+| fixed | drawtest loaded and unloaded first, then bootleg reloaded twice, unloaded and loaded | The game keeps drawing; bootleg works. |
+| fixed | An NPC's event (choice, answer 2) recorded after a reload under drawtest | 585 frames, 0 late; `tools/check_run.py` passes. |
+| fixed | drawtest reloaded; bootleg unloaded, then drawtest; drawtest loaded first, then bootleg, and bootleg reloaded | The bar stays and the count goes on; bootleg answers `status`. |
+| fixed | `/shutdown` with both loaded | The client process exits (10 s). |
