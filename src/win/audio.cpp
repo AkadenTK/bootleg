@@ -230,6 +230,8 @@ void uninstall_audio_hook() {
     patch(&g_vtable[4], reinterpret_cast<void*>(g_release));
     while (g_in_hook.load()) Sleep(1);
     g_vtable = nullptr;
+    std::lock_guard<std::mutex> lock(g_pending_mu);
+    for (Pending& p : g_pending) p = {};
 }
 
 } // namespace bootleg::win

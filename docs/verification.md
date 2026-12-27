@@ -231,7 +231,8 @@ Run on 2026-12-26 on Windower 4 against an LSB server, the retail client under W
 software-rendered display. The other addon is `tests/windower/drawtest`, which hooks Present and BeginScene like
 bootleg, draws a green bar from its Present, and counts its calls (`//drawtest`). `tools/build.sh` builds
 `drawtest_native.dll` into `build/win/`; copy it and `drawtest.lua` to `Windower\addons\drawtest\`. The hooks' logic is
-also unit-tested without the game (`tests/method_hook_tests.cpp`).
+also unit-tested without the game (`tests/method_hook_tests.cpp`); that is the only test of another addon hooking the
+keyboard.
 
 | Build | Action | Result |
 |---|---|---|

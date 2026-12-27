@@ -338,8 +338,8 @@ frame reaches it until the game restarts.
 Windower hands an injected incoming packet to the addon's `incoming chunk` handler from inside a BeginScene/EndScene
 pair (the stamp's included) and waits for the handler, so the module's packet function doesn't take the lock the
 render thread holds while presenting. The shared code (`win/host.h`) is created on the
-first Present with the device it was called with. When the addon unloads (also when the game quits), `stop()` puts the
-methods back and destroys the shared code on the Lua thread: Windower's game thread waits for an addon's unload to
+first Present with the device it was called with. When the addon unloads (also when the game quits), `stop()` takes the
+hooks out (above) and destroys the shared code on the Lua thread: Windower's game thread waits for an addon's unload to
 return, so it draws no frame meanwhile and a wait there for the render thread would never end. A lock keeps the hooks
 and the unload from using the shared code at the same time; the packet function, which runs on the Lua thread like
 the unload, goes without it (above).

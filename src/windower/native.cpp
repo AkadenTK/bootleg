@@ -180,8 +180,9 @@ void uninstall() {
         while (g_in_hook.load()) Sleep(1); // the module may be unloaded next
     } else {
         const bool pinned = bootleg::windower::pin_module(&kImpl);
-        g_host.log(pinned ? "another addon hooked the same functions later: staying loaded to pass its calls on"
-                          : "another addon hooked the same functions later, and the module can't be kept loaded");
+        g_host.log(pinned
+                       ? "a hook could not be taken out (another addon's is on top?): staying loaded to pass calls on"
+                       : "a hook could not be taken out, and the module can't be kept loaded");
     }
 }
 
@@ -279,7 +280,7 @@ int l_saved_settings(lua_State* L) {
     return 1;
 }
 
-// stop() -> { packets left to inject }: before the addon unloads, and when the game quits. Puts the methods back,
+// stop() -> { packets left to inject }: before the addon unloads, and when the game quits. Takes the hooks out,
 // then tears the shared code down on this thread (finishing a run's video first). Windower's game thread waits for
 // the addon's unload to return, so it presents no frame meanwhile and nothing else is using Direct3D or the client's
 // memory: waiting for a Present here would never end. Tearing down ends a time and weather hold, whose weather

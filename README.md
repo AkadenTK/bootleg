@@ -253,9 +253,9 @@ hundred KB per minute); the video is about 2 GB per minute at the defaults.
   element icons) have no Unicode character and come out as U+FFFD.
 - `effect` is never reported: every named sequence bootleg sees on an actor is a routine, and visual effects that no
   routine starts (particles on their own) are not detected.
-- The Windower 4 addon was run in game once, under a software-rendered display; see `docs/verification.md`.
+- The Windower 4 addon was run in game only on software-rendered displays; see `docs/verification.md`.
 - Windower: to replace `bootleg_native.dll` with another version, restart the game if another addon that hooks
-  Direct3D was loaded after bootleg. The old one stays in memory until then.
+  Direct3D or the keyboard was loaded after bootleg. The old one stays in memory until then.
 - `docs/verification.md` lists which timeline fields were checked and how far each can be trusted.
 
 ## Building from source
