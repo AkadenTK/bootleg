@@ -242,3 +242,5 @@ keyboard.
 | fixed | `//lua unload bootleg` while armed, `//lua unload drawtest`, `//lua load bootleg` | The game keeps drawing; bootleg works. |
 | fixed | drawtest loaded and unloaded first, then bootleg reloaded twice, unloaded and loaded | The game keeps drawing; bootleg works. |
 | fixed | An NPC's event (choice, answer 2) recorded after a reload under drawtest | 585 frames, 0 late; `tools/check_run.py` passes. |
+| fixed | drawtest reloaded; bootleg unloaded, then drawtest; drawtest loaded first, then bootleg, and bootleg reloaded | The bar stays and the count goes on; bootleg answers `status`. |
+| fixed | `/shutdown` with both loaded | The client process exits (10 s). |
