@@ -15,6 +15,8 @@ frame-counted values (`hold`, the forced press, the retry, `late_frames`) counte
 - Windower: reloading or unloading bootleg while another addon that hooks the same drawing or keyboard functions was
   loaded after it cut that addon off until the game restarted. bootleg now leaves such a hook in place, only passing
   calls on, and uses it again when it is next loaded.
+- Windower: restart the game after updating. A game that has already loaded an older bootleg keeps the old fault until
+  then.
 
 ## [0.8.1]
 
