@@ -19,6 +19,8 @@
 #include "win/client.h"
 #include "win/host.h"
 #include "windower/lua_api.h"
+#include "windower/method_hook.h"
+#include "windower/swap_entry.h"
 
 namespace {
 
@@ -82,13 +84,9 @@ std::unique_ptr<bootleg::win::Bootleg> g_bootleg; // created on the first Presen
 // a BeginScene/EndScene pair, the stamp's among them, and waits for them while the render thread holds g_bootleg_mu.
 // Bootleg::packet guards its own state, and the Lua thread that calls it is the one that destroys the shared code.
 std::atomic<bootleg::win::Bootleg*> g_packet_sink{nullptr};
-std::atomic<bool> g_stopping{false};
+std::atomic<bool> g_stopping{true}; // true except from start() to stop(): the hooks only pass calls on
 std::atomic<int> g_in_hook{0};
-void** g_device_vt = nullptr;
-void** g_keyboard_vt = nullptr;
-PresentFn g_present = nullptr;
-BeginSceneFn g_begin_scene = nullptr;
-GetDeviceStateFn g_get_state = nullptr;
+extern bootleg::windower::MethodHook g_present, g_begin_scene, g_get_state;
 
 struct InHook {
     InHook() { ++g_in_hook; }
@@ -113,12 +111,12 @@ HRESULT STDMETHODCALLTYPE hook_present(IDirect3DDevice8* device, const RECT* a, 
         g_bootleg->present();
     }
     lock.unlock();
-    return g_present(device, a, b, w, r);
+    return g_present.original<PresentFn>()(device, a, b, w, r);
 }
 
 HRESULT STDMETHODCALLTYPE hook_begin_scene(IDirect3DDevice8* device) {
     InHook guard;
-    HRESULT hr = g_begin_scene(device);
+    HRESULT hr = g_begin_scene.original<BeginSceneFn>()(device);
     std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
     if (g_bootleg && !g_stopping) g_bootleg->begin_scene();
     return hr;
@@ -126,7 +124,7 @@ HRESULT STDMETHODCALLTYPE hook_begin_scene(IDirect3DDevice8* device) {
 
 HRESULT STDMETHODCALLTYPE hook_get_state(IDirectInputDevice8A* device, DWORD size, LPVOID data) {
     InHook guard;
-    HRESULT hr = g_get_state(device, size, data);
+    HRESULT hr = g_get_state.original<GetDeviceStateFn>()(device, size, data);
     // Only the keyboard's state is 256 bytes.
     if (SUCCEEDED(hr) && size == 256 && data) {
         std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
@@ -135,13 +133,10 @@ HRESULT STDMETHODCALLTYPE hook_get_state(IDirectInputDevice8A* device, DWORD siz
     return hr;
 }
 
-bool patch(void** slot, void* value) {
-    DWORD old;
-    if (!VirtualProtect(slot, sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) return false;
-    *slot = value;
-    VirtualProtect(slot, sizeof(void*), old, &old);
-    return true;
-}
+// After stop() these live on when another addon's hook still calls them; the next start() uses them again.
+bootleg::windower::MethodHook g_present(reinterpret_cast<void*>(&hook_present), &bootleg::windower::swap_entry);
+bootleg::windower::MethodHook g_begin_scene(reinterpret_cast<void*>(&hook_begin_scene), &bootleg::windower::swap_entry);
+bootleg::windower::MethodHook g_get_state(reinterpret_cast<void*>(&hook_get_state), &bootleg::windower::swap_entry);
 
 // The device's methods come from the client's own device (or the host's wrapper of it): patching its method table
 // catches the client's presents whatever wraps them. The keyboard's come from a throwaway keyboard of our own, since
@@ -162,14 +157,11 @@ bool install(std::string& error) {
         di->CreateDevice(GUID_SysKeyboard, &keyboard, nullptr);
     bool ok = keyboard != nullptr;
     if (ok) {
-        g_device_vt = *reinterpret_cast<void***>(device);
-        g_keyboard_vt = *reinterpret_cast<void***>(keyboard);
-        g_present = reinterpret_cast<PresentFn>(g_device_vt[kPresentSlot]);
-        g_begin_scene = reinterpret_cast<BeginSceneFn>(g_device_vt[kBeginSceneSlot]);
-        g_get_state = reinterpret_cast<GetDeviceStateFn>(g_keyboard_vt[kGetDeviceStateSlot]);
-        ok = patch(&g_device_vt[kPresentSlot], reinterpret_cast<void*>(&hook_present)) &&
-            patch(&g_device_vt[kBeginSceneSlot], reinterpret_cast<void*>(&hook_begin_scene)) &&
-            patch(&g_keyboard_vt[kGetDeviceStateSlot], reinterpret_cast<void*>(&hook_get_state));
+        void** device_vt = *reinterpret_cast<void***>(device);
+        void** keyboard_vt = *reinterpret_cast<void***>(keyboard);
+        ok = g_present.install(&device_vt[kPresentSlot]) && g_begin_scene.install(&device_vt[kBeginSceneSlot]) &&
+            g_get_state.install(&keyboard_vt[kGetDeviceStateSlot]);
+        if (!ok) error = "can't hook the game's drawing or keyboard functions";
     } else {
         error = "no DirectInput keyboard";
     }
@@ -178,15 +170,19 @@ bool install(std::string& error) {
     return ok;
 }
 
+// Takes the hooks out. One that another addon has hooked on top of stays, and with it this module: the other addon
+// calls it, and it passes the calls on.
 void uninstall() {
     g_stopping = true;
-    if (g_device_vt) {
-        patch(&g_device_vt[kPresentSlot], reinterpret_cast<void*>(g_present));
-        patch(&g_device_vt[kBeginSceneSlot], reinterpret_cast<void*>(g_begin_scene));
+    bool all_out = true;
+    for (auto* hook : {&g_present, &g_begin_scene, &g_get_state}) all_out &= hook->remove();
+    if (all_out) {
+        while (g_in_hook.load()) Sleep(1); // the module may be unloaded next
+    } else {
+        const bool pinned = bootleg::windower::pin_module(&kImpl);
+        g_host.log(pinned ? "another addon hooked the same functions later: staying loaded to pass its calls on"
+                          : "another addon hooked the same functions later, and the module can't be kept loaded");
     }
-    if (g_keyboard_vt) patch(&g_keyboard_vt[kGetDeviceStateSlot], reinterpret_cast<void*>(g_get_state));
-    while (g_in_hook.load()) Sleep(1);
-    g_device_vt = g_keyboard_vt = nullptr;
 }
 
 // ---- Lua functions ----
@@ -211,8 +207,8 @@ int l_start(lua_State* L) {
         g_host.settings_text_ = luaL_checklstring(L, 2, nullptr);
     }
     std::string error;
-    g_stopping = false;
-    const bool ok = g_device_vt || install(error);
+    const bool ok = install(error);
+    if (ok) g_stopping = false;
     lua_pushboolean(L, ok);
     lua_pushstring(L, error.c_str());
     return 2;
@@ -294,6 +290,13 @@ int l_stop(lua_State* L) {
         std::lock_guard<std::recursive_mutex> lock(g_bootleg_mu);
         g_packet_sink = nullptr;
         g_bootleg.reset();
+    }
+    {
+        // The module may stay loaded: the next start() begins with nothing queued.
+        std::lock_guard<std::mutex> lock(g_host.mu_);
+        g_host.commands_.clear();
+        g_host.chat_.clear();
+        g_host.saved_.reset();
     }
     return l_injections(L);
 }

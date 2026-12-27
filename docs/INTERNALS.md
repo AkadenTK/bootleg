@@ -325,6 +325,16 @@ BeginScene (34) in that device's method table. Creating a throwaway device of ou
 fail the process (0xC0000409), so it doesn't. The keyboard: a throwaway DirectInput 8 keyboard of our own gives the
 method table every keyboard shares; GetDeviceState (9) is replaced, and only 256-byte reads (the keyboard's) are
 touched. The addon retries starting each frame until the device exists.
+
+Other addons replace entries of the same tables, and each calls the function it found there. So `stop()` puts an entry
+back only if it still holds bootleg's function (`src/windower/method_hook.h`, a compare-and-swap). An entry that holds
+something else is left alone: whoever is there calls bootleg's hook, so the module pins itself in the process
+(Windower's `FreeLibrary` at unload then doesn't unload it) and the hook only passes calls on. The next `require` gets
+the same module with its variables as they were, and `start()` uses the hook that stayed. A pinned module lasts until
+the game exits, so a newer `bootleg_native.dll` needs a game restart then. If someone writes the game's own function
+back over the whole chain, a hook that stayed is no longer called, and bootleg can't tell: `start()` succeeds but no
+frame reaches it until the game restarts.
+
 Windower hands an injected incoming packet to the addon's `incoming chunk` handler from inside a BeginScene/EndScene
 pair (the stamp's included) and waits for the handler, so the module's packet function doesn't take the lock the
 render thread holds while presenting. The shared code (`win/host.h`) is created on the
