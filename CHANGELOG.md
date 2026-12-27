@@ -8,6 +8,8 @@ versions follow [Semantic Versioning](https://semver.org/) as described in [`doc
 Planned for 0.9.0: recording at 60 fps (an `fps 30|60` option), once it has been checked in game. It needs the
 frame-counted values (`hold`, the forced press, the retry, `late_frames`) counted in game ticks and a spec change.
 
+## [0.8.2]
+
 ### Fixes
 
 - Windower: reloading or unloading bootleg while another addon that hooks the same drawing or keyboard functions was
